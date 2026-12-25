@@ -1021,36 +1021,6 @@ function normalizeTxDate(tx) {
   return Number.isNaN(dt.getTime()) ? '' : getLocalDateKey(dt);
 }
 
-function formatIdr(n) {
-  return 'Rp ' + Number(n || 0).toLocaleString('id-ID');
-}
-
-function getSejoliState() {
-  if (window.appState) return window.appState;
-  if (typeof state !== 'undefined') return state;
-  if (typeof db !== 'undefined' && db) return db;
-  return {};
-}
-
-function renderEsbLiveView() {
-  const today = getLocalDateKey();
-  const startEl = document.getElementById('esb-start-date');
-  const endEl = document.getElementById('esb-end-date');
-
-  if (startEl && !startEl.value) startEl.value = today;
-  if (endEl && !endEl.value) endEl.value = today;
-
-  const startDate = startEl ? startEl.value : today;
-  const endDate = endEl ? endEl.value : today;
-
-  const labelEl = document.getElementById('esb-date-label');
-  if (labelEl) {
-    const fmt = d => d ? d.split('-').reverse().join('-') : '-';
-    labelEl.textContent = startDate === endDate ? fmt(startDate) : `${fmt(startDate)} s.d. ${fmt(endDate)}`;
-renderEsbSalesComposition(activeTx, startDate, endDate);
-}
-
-
 function normalizeHourKey(tx) {
   const raw = tx?.time || tx?.jam || tx?.createdAt || tx?.timestamp || '';
   if (typeof raw === 'string') {
@@ -1064,15 +1034,45 @@ function normalizeHourKey(tx) {
 
 function normalizeCategoryBucket(rawCat) {
   const c = String(rawCat || '').trim().toLowerCase();
-  if (c.includes('food') || c.includes('makanan') || c.includes('rice') || c.includes('bowl') || c.includes('pasta')) return 'Food';
-  if (c.includes('drink') || c.includes('minuman') || c.includes('coffee') || c.includes('kopi') || c.includes('tea')) return 'Drink';
-  if (c.includes('snack') || c.includes('bakery') || c.includes('roti') || c.includes('toast') || c.includes('kue')) return 'Snack';
+  if (
+    c.includes('food') || c.includes('makanan') || c.includes('rice') ||
+    c.includes('bowl') || c.includes('pasta') || c.includes('meal')
+  ) return 'Food';
+  if (
+    c.includes('drink') || c.includes('minuman') || c.includes('coffee') ||
+    c.includes('kopi') || c.includes('tea') || c.includes('latte')
+  ) return 'Drink';
+  if (
+    c.includes('snack') || c.includes('bakery') || c.includes('roti') ||
+    c.includes('toast') || c.includes('kue') || c.includes('pastry')
+  ) return 'Snack';
   return 'Others';
 }
 
+function formatIdr(n) {
+  return 'Rp ' + Number(n || 0).toLocaleString('id-ID');
+}
+
+function getSejoliState() {
+  if (window.appState) return window.appState;
+  if (typeof state !== 'undefined' && state) return state;
+  if (typeof db !== 'undefined' && db) return db;
+  return {};
+}
+
+function resetEsbToToday() {
+  const today = getLocalDateKey();
+  const startEl = document.getElementById('esb-start-date');
+  const endEl = document.getElementById('esb-end-date');
+  if (startEl) startEl.value = today;
+  if (endEl) endEl.value = today;
+  renderEsbLiveView();
+}
+
 function drawDonutFallback(canvas, labels, values, colors) {
+  if (!canvas || !canvas.parentElement) return;
   const parent = canvas.parentElement;
-  const total = values.reduce((a, b) => a + b, 0);
+  const total = values.reduce((a, b) => a + Number(b || 0), 0);
   const size = 210;
   const r = 72;
   const circ = 2 * Math.PI * r;
@@ -1081,22 +1081,25 @@ function drawDonutFallback(canvas, labels, values, colors) {
   const slices = total === 0
     ? `<circle cx="105" cy="105" r="${r}" fill="none" stroke="#e2e8f0" stroke-width="34"/>`
     : values.map((v, i) => {
-        const len = (v / total) * circ;
+        const num = Number(v || 0);
+        const len = (num / total) * circ;
         const el = `<circle cx="105" cy="105" r="${r}" fill="none" stroke="${colors[i % colors.length]}" stroke-width="34" stroke-dasharray="${len} ${circ}" stroke-dashoffset="${-offset}" transform="rotate(-90 105 105)"/>`;
         offset += len;
         return el;
       }).join('');
 
-  parent.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 210 210">${slices}</svg>`;
+  parent.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 210 210" aria-label="${(labels || []).join(', ')}">${slices}</svg>`;
 }
 
 function renderCompositionTable(tbodyId, rows, colors, total) {
   const tbody = document.getElementById(tbodyId);
   if (!tbody) return;
+
   if (!rows.length || total === 0) {
     tbody.innerHTML = `<tr><td colspan="3" class="py-3 text-center text-slate-400">Belum ada data pada rentang tanggal ini</td></tr>`;
     return;
   }
+
   tbody.innerHTML = rows.map(([label, val], idx) => {
     const pct = ((val / total) * 100).toFixed(2).replace('.', ',');
     const color = colors[idx % colors.length];
@@ -1120,15 +1123,14 @@ function renderCompositionTable(tbodyId, rows, colors, total) {
 }
 
 function renderEsbSalesComposition(activeTx) {
-  const palette = ['#1f1629', '#b89f8d', '#b8370b', '#2f8f6b', '#2563eb', '#d97706'];
-  const catPalette = ['#3d8f6b', '#e2e8f0', '#7c3aed', '#1e3a5f'];
+  const hourPalette = ['#1f1629', '#b89f8d', '#b8370b', '#2f8f6b', '#2563eb', '#d97706'];
+  const catPalette = ['#3d8f6b', '#94a3b8', '#7c3aed', '#1e3a5f'];
 
-  // 1. Per jam
   const hourMap = {};
   const catMap = { Food: 0, Drink: 0, Snack: 0, Others: 0 };
 
   (activeTx || []).forEach(tx => {
-    const txTotal = Number(tx.netTotal ?? tx.total ?? 0);
+    const txTotal = Number(tx.netTotal ?? tx.net_sales ?? tx.total ?? 0);
     const hr = normalizeHourKey(tx);
     hourMap[hr] = (hourMap[hr] || 0) + txTotal;
 
@@ -1150,14 +1152,31 @@ function renderEsbSalesComposition(activeTx) {
   const catRows = Object.entries(catMap);
   const catTotal = catRows.reduce((s, [, v]) => s + v, 0);
 
-  renderCompositionTable('esb-time-tbody', hourRows, palette, hourTotal);
+  renderCompositionTable('esb-time-tbody', hourRows, hourPalette, hourTotal);
   renderCompositionTable('esb-cat-tbody', catRows, catPalette, catTotal);
 
   const timeCanvas = document.getElementById('esb-time-donut');
   const catCanvas = document.getElementById('esb-cat-donut');
-  if (timeCanvas) drawDonutFallback(timeCanvas, hourRows.map(r => r[0]), hourRows.map(r => r[1]), palette);
+  if (timeCanvas) drawDonutFallback(timeCanvas, hourRows.map(r => r[0]), hourRows.map(r => r[1]), hourPalette);
   if (catCanvas) drawDonutFallback(catCanvas, catRows.map(r => r[0]), catRows.map(r => r[1]), catPalette);
 }
+
+function renderEsbLiveView() {
+  const today = getLocalDateKey();
+  const startEl = document.getElementById('esb-start-date');
+  const endEl = document.getElementById('esb-end-date');
+
+  if (startEl && !startEl.value) startEl.value = today;
+  if (endEl && !endEl.value) endEl.value = today;
+
+  const startDate = startEl ? startEl.value : today;
+  const endDate = endEl ? endEl.value : today;
+
+  const labelEl = document.getElementById('esb-date-label');
+  if (labelEl) {
+    const fmt = d => d ? d.split('-').reverse().join('-') : '-';
+    labelEl.textContent = startDate === endDate ? fmt(startDate) : `${fmt(startDate)} s.d. ${fmt(endDate)}`;
+  }
 
   const st = getSejoliState();
   const allTx = Array.isArray(st.transactions)
@@ -1208,22 +1227,24 @@ function renderEsbSalesComposition(activeTx) {
   ];
 
   const grid = document.getElementById('esb-kpi-grid');
-  if (!grid) return;
-
-  grid.innerHTML = cards.map(c => `
-    <div class="flex items-center bg-slate-50 border border-slate-200 rounded-md overflow-hidden">
-      <div class="w-20 self-stretch ${c.color} text-white flex items-center justify-center shrink-0">
-        <i data-lucide="${c.icon}" class="w-8 h-8"></i>
-      </div>
-      <div class="flex-1 px-4 py-3 flex items-center justify-between gap-2">
-        <div>
-          <div class="text-[11px] font-semibold tracking-wide text-slate-600 uppercase">${c.label}</div>
-          <div class="text-2xl font-bold text-teal-700 mt-0.5">${c.val}</div>
+  if (grid) {
+    grid.innerHTML = cards.map(c => `
+      <div class="flex items-center bg-slate-50 border border-slate-200 rounded-md overflow-hidden">
+        <div class="w-20 self-stretch ${c.color} text-white flex items-center justify-center shrink-0">
+          <i data-lucide="${c.icon}" class="w-8 h-8"></i>
         </div>
-        ${c.arrow ? '<span class="w-6 h-6 rounded-full bg-rose-500 text-white text-xs flex items-center justify-center">&rsaquo;</span>' : ''}
+        <div class="flex-1 px-4 py-3 flex items-center justify-between gap-2">
+          <div>
+            <div class="text-[11px] font-semibold tracking-wide text-slate-600 uppercase">${c.label}</div>
+            <div class="text-2xl font-bold text-teal-700 mt-0.5">${c.val}</div>
+          </div>
+          ${c.arrow ? '<span class="w-6 h-6 rounded-full bg-rose-500 text-white text-xs flex items-center justify-center">&rsaquo;</span>' : ''}
+        </div>
       </div>
-    </div>
-  `).join('');
+    `).join('');
+  }
+
+  renderEsbSalesComposition(activeTx, startDate, endDate);
 
   if (window.lucide && typeof window.lucide.createIcons === 'function') {
     window.lucide.createIcons();
