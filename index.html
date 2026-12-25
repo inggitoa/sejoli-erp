@@ -1061,6 +1061,17 @@ function getSejoliState() {
   return {};
 }
 
+function getDailySalesArchive(rawTx = [], menuMaster = []) {
+  const archive = {};
+  (Array.isArray(rawTx) ? rawTx : []).forEach(tx => {
+    const norm = normalizeTransactionRecord(tx, menuMaster);
+    const day = norm.date || getLocalDateKey();
+    if (!archive[day]) archive[day] = [];
+    archive[day].push(norm);
+  });
+  return archive; // Riwayat tetap tersimpan per tanggal (YYYY-MM-DD)
+}
+
 function resetEsbToToday() {
   const today = getLocalDateKey();
   const startEl = document.getElementById('esb-start-date');
@@ -1068,6 +1079,17 @@ function resetEsbToToday() {
   if (startEl) startEl.value = today;
   if (endEl) endEl.value = today;
   renderEsbLiveView();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const today = getLocalDateKey();
+  const startEl = document.getElementById('esb-start-date');
+  const endEl = document.getElementById('esb-end-date');
+  // Reset tampilan awal ke hari ini, tanpa menghapus riwayat tanggal lama
+  if (startEl) startEl.value = today;
+  if (endEl) endEl.value = today;
+  setTimeout(renderEsbLiveView, 250);
+});
 }
 
 function drawDonutFallback(canvas, labels, values, colors) {
@@ -1180,22 +1202,13 @@ function renderEsbLiveView() {
   }
 
   const st = getSejoliState();
-  const allTx = Array.isArray(st.transactions)
-    ? st.transactions
-    : Array.isArray(st.sales)
-      ? st.sales
-      : [];
+  const allTx = rawTx.map(tx => normalizeTransactionRecord(tx, menuMaster));
+const inRange = item => item.date >= startDate && item.date <= endDate;
 
-  const inRange = item => {
-    const d = normalizeTxDate(item);
-    if (!d) return false;
-    return d >= startDate && d <= endDate;
-  };
-
-  const filteredTx = allTx.filter(inRange);
-  const isVoid = t => ['VOID', 'VOID_APPROVED', 'CANCELLED', 'BATAL'].includes(String(t.status || '').toUpperCase());
-  const activeTx = filteredTx.filter(t => !isVoid(t));
-  const voidTx = filteredTx.filter(isVoid);
+const filteredTx = allTx.filter(inRange);
+const isVoid = t => ['VOID', 'VOID_APPROVED', 'CANCELLED', 'BATAL'].includes(String(t.status || '').toUpperCase());
+const activeTx = filteredTx.filter(t => !isVoid(t));
+const voidTx = filteredTx.filter(isVoid);
 
   const netSales = activeTx.reduce((s, t) => s + Number(t.netTotal ?? t.net_sales ?? t.total ?? 0), 0);
   const grossSales = filteredTx.reduce((s, t) => s + Number(t.grossTotal ?? t.gross_sales ?? t.total ?? 0), 0);
@@ -2976,6 +2989,11 @@ function renderEsbLiveView() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  const today = getLocalDateKey();
+  const startEl = document.getElementById('esb-start-date');
+  const endEl = document.getElementById('esb-end-date');
+  if (startEl) startEl.value = today;
+  if (endEl) endEl.value = today;
   setTimeout(renderEsbLiveView, 250);
 });
 setInterval(() => {
