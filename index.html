@@ -386,6 +386,31 @@
                     <div class="bg-white p-4 rounded-2xl border border-[#EFE5D5]"><div class="text-xs font-bold text-[#6E5850]">KERUGIAN WASTE</div><div id="kpi-waste" class="text-xl font-extrabold text-[#B80F0A] mt-1">Rp 0</div></div>
                     <div class="bg-white p-4 rounded-2xl border border-[#EFE5D5]"><div class="text-xs font-bold text-[#6E5850]">NILAI STOK GUDANG</div><div id="kpi-stock" class="text-xl font-extrabold text-[#2B1E1A] mt-1">Rp 0</div></div>
                 </div>
+<!-- MULAI: ESB LIVE VIEW -->
+<div id="esb-live-view" class="mt-6 space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+    <div>
+      <h3 class="text-lg font-semibold text-slate-900">Live View</h3>
+      <p id="esb-date-label" class="text-xs text-slate-500">Hari ini</p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2 text-xs">
+      <input type="date" id="esb-start-date" onchange="renderEsbLiveView()"
+        class="border border-slate-300 rounded-md px-2.5 py-1.5 text-slate-700 bg-white">
+      <span class="text-slate-400">s.d.</span>
+      <input type="date" id="esb-end-date" onchange="renderEsbLiveView()"
+        class="border border-slate-300 rounded-md px-2.5 py-1.5 text-slate-700 bg-white">
+      <button type="button" onclick="resetEsbToToday()"
+        class="px-3 py-1.5 rounded-md border border-teal-600 text-teal-700 hover:bg-teal-50 font-medium">
+        Hari Ini
+      </button>
+    </div>
+  </div>
+
+  <div id="esb-kpi-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
+</div>
+<!-- SELESAI: ESB LIVE VIEW -->
+
 <!-- MULAI: ESB SALES COMPOSITION -->
 <div id="esb-sales-composition" class="mt-6 space-y-4">
   <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
