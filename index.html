@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="id">
-<link rel="icon" href="data:,">
+<head>
+    <link rel="icon" href="data:,">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sejoli ERP & POS — Sistem Internal Kantin Sejoli ITB</title>
@@ -183,7 +184,6 @@
             <!-- TAB POS: KASIR, PRE-ORDER, VOID 2-KODE & LAYAR PANGGIL      -->
             <!-- ========================================================= -->
             <section id="tab-pos" class="tab-section fade-in space-y-6">
-                <!-- Panel Pemanggilan Nama Pelanggan (Kitchen / Pickup Display) -->
                 <div class="bg-[#2B1E1A] text-[#FFFDF9] p-4 sm:p-5 rounded-2xl border-2 border-[#F7C643]/70 shadow-sm">
                     <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                         <div class="flex items-center gap-2">
@@ -195,7 +195,6 @@
                     <div id="call-board-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
                 </div>
 
-                <!-- Stepper Indikator Urutan POS -->
                 <div class="bg-white px-4 py-3 rounded-2xl border border-[#EFE5D5] flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div class="flex flex-wrap items-center gap-2">
                         <span id="pos-step-badge-1" class="px-2.5 py-1 rounded-full font-bold bg-[#B80F0A] text-white">1. Quick Service</span>
@@ -209,9 +208,7 @@
                     </button>
                 </div>
 
-                <!-- LANGKAH 2: MENU & KERANJANG (ORDER) -->
                 <div id="pos-step-menu" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                    <!-- Katalog Menu POS -->
                     <div class="lg:col-span-7 space-y-4">
                         <div class="bg-white p-3.5 rounded-2xl border border-[#EFE5D5] space-y-3">
                             <div class="flex flex-wrap items-center gap-2">
@@ -230,7 +227,6 @@
                         <div id="pos-menu-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5"></div>
                     </div>
 
-                    <!-- Keranjang Order Aktif -->
                     <div class="lg:col-span-5 bg-white p-5 rounded-2xl border border-[#EFE5D5] shadow-xs space-y-4 h-fit sticky top-4">
                         <div class="flex items-center justify-between pb-2.5 border-b border-[#EFE5D5]">
                             <h3 class="font-bold text-[#2B1E1A] text-base flex items-center gap-2">
@@ -239,7 +235,6 @@
                             <button onclick="clearCart()" class="text-xs text-[#B80F0A] font-bold hover:underline">Kosongkan</button>
                         </div>
 
-                        <!-- Nama Pelanggan Wajib + Tipe Order -->
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <div>
                                 <label class="block text-[11px] font-bold text-[#4A3832] mb-1">Nama Pelanggan (Wajib) *</label>
@@ -264,10 +259,8 @@
                             <input type="date" id="pos-fulfillment-date" class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] text-xs outline-none">
                         </div>
 
-                        <!-- Item Keranjang + Catatan -->
                         <div id="pos-cart-items" class="space-y-2.5 max-h-72 overflow-y-auto pr-1"></div>
 
-                        <!-- Diskon / Promo -->
                         <div class="grid grid-cols-2 gap-2.5 pt-2 border-t border-[#EFE5D5]">
                             <div>
                                 <label class="block text-[11px] font-bold text-[#4A3832] mb-1">Diskon / Promo</label>
@@ -283,7 +276,6 @@
                             </div>
                         </div>
 
-                        <!-- Ringkasan Harga (HPP disembunyikan saat role CASHIER) -->
                         <div class="bg-[#FAF5EC] p-3.5 rounded-xl border border-[#EFE5D5] space-y-1 text-xs">
                             <div class="flex justify-between text-[#6E5850]"><span>Subtotal</span><span id="cart-subtotal">Rp 0</span></div>
                             <div class="flex justify-between text-[#6E5850]"><span>Biaya Kemasan</span><span id="cart-packaging">Rp 0</span></div>
@@ -304,7 +296,6 @@
                     </div>
                 </div>
 
-                <!-- LANGKAH 3: SELECT PAYMENT METHOD & RECEIPT PREVIEW -->
                 <div id="pos-step-payment" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
                     <div class="lg:col-span-7 bg-white p-5 rounded-2xl border border-[#EFE5D5] space-y-5">
                         <div class="flex items-center justify-between border-b border-[#EFE5D5] pb-3">
@@ -344,7 +335,6 @@
                     </div>
                 </div>
 
-                <!-- Eksekusi Void 2-Kode di Kasir (Input Kode Approval dari Back Office) -->
                 <div class="bg-white p-5 rounded-2xl border border-[#EFE5D5] shadow-xs space-y-4">
                     <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[#EFE5D5]">
                         <div>
@@ -387,58 +377,73 @@
                     <div class="bg-white p-4 rounded-2xl border border-[#EFE5D5]"><div class="text-xs font-bold text-[#6E5850]">NILAI STOK GUDANG</div><div id="kpi-stock" class="text-xl font-extrabold text-[#2B1E1A] mt-1">Rp 0</div></div>
                 </div>
 
-<!-- MULAI: ESB SALES COMPOSITION -->
-<div id="esb-sales-composition" class="mt-6 space-y-4">
-  <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
-    <div>
-      <h3 class="text-lg font-semibold text-slate-900">Sales Composition</h3>
-      <p class="text-xs text-slate-500">Mengikuti rentang tanggal Live View (reset harian, riwayat tetap tersimpan)</p>
-    </div>
-  </div>
+                <!-- MULAI: ESB LIVE VIEW -->
+                <div id="esb-live-view" class="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+                        <div>
+                            <h3 class="text-lg font-semibold text-slate-900">Live View</h3>
+                            <p id="esb-date-label" class="text-xs text-slate-500">Hari ini</p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2 text-xs">
+                            <input type="date" id="esb-start-date" onchange="renderEsbLiveView()" class="border border-slate-300 rounded-md px-2.5 py-1.5 text-slate-700 bg-white">
+                            <span class="text-slate-400">s.d.</span>
+                            <input type="date" id="esb-end-date" onchange="renderEsbLiveView()" class="border border-slate-300 rounded-md px-2.5 py-1.5 text-slate-700 bg-white">
+                            <button type="button" onclick="resetEsbToToday()" class="px-3 py-1.5 rounded-md border border-teal-600 text-teal-700 hover:bg-teal-50 font-medium">Hari Ini</button>
+                        </div>
+                    </div>
+                    <div id="esb-kpi-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
+                </div>
+                <!-- SELESAI: ESB LIVE VIEW -->
 
-  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-    <!-- Kiri: Sales Time per Jam -->
-    <div class="bg-white border border-slate-200 rounded-md p-4 space-y-3">
-      <div class="text-sm font-semibold text-slate-800">Sales Time (Per Jam)</div>
-      <div class="h-64 flex items-center justify-center">
-        <canvas id="esb-time-donut"></canvas>
-      </div>
-      <div class="overflow-x-auto">
-        <table class="w-full text-xs border-collapse">
-          <thead>
-            <tr class="border-b text-slate-500">
-              <th class="text-left py-1.5">Jam</th>
-              <th class="text-right py-1.5">Portion</th>
-              <th class="text-right py-1.5">Percentage</th>
-            </tr>
-          </thead>
-          <tbody id="esb-time-tbody" class="divide-y divide-slate-100"></tbody>
-        </table>
-      </div>
-    </div>
+                <!-- MULAI: ESB SALES COMPOSITION -->
+                <div id="esb-sales-composition" class="mt-6 space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+                        <div>
+                            <h3 class="text-lg font-semibold text-slate-900">Sales Composition</h3>
+                            <p class="text-xs text-slate-500">Mengikuti rentang tanggal Live View (reset harian, riwayat tetap tersimpan)</p>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <div class="bg-white border border-slate-200 rounded-md p-4 space-y-3">
+                            <div class="text-sm font-semibold text-slate-800">Sales Time (Per Jam)</div>
+                            <div class="h-64 flex items-center justify-center">
+                                <canvas id="esb-time-donut"></canvas>
+                            </div>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-xs border-collapse">
+                                    <thead>
+                                        <tr class="border-b text-slate-500">
+                                            <th class="text-left py-1.5">Jam</th>
+                                            <th class="text-right py-1.5">Portion</th>
+                                            <th class="text-right py-1.5">Percentage</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="esb-time-tbody" class="divide-y divide-slate-100"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="bg-white border border-slate-200 rounded-md p-4 space-y-3">
+                            <div class="text-sm font-semibold text-slate-800">Category</div>
+                            <div class="h-64 flex items-center justify-center">
+                                <canvas id="esb-cat-donut"></canvas>
+                            </div>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-xs border-collapse">
+                                    <thead>
+                                        <tr class="border-b text-slate-500">
+                                            <th class="text-left py-1.5">Category</th>
+                                            <th class="text-right py-1.5">Portion</th>
+                                            <th class="text-right py-1.5">Percentage</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="esb-cat-tbody" class="divide-y divide-slate-100"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <!-- SELESAI: ESB SALES COMPOSITION -->
 
-    <!-- Kanan: Category (Food, Drink, Snack, Others) -->
-    <div class="bg-white border border-slate-200 rounded-md p-4 space-y-3">
-      <div class="text-sm font-semibold text-slate-800">Category</div>
-      <div class="h-64 flex items-center justify-center">
-        <canvas id="esb-cat-donut"></canvas>
-      </div>
-      <div class="overflow-x-auto">
-        <table class="w-full text-xs border-collapse">
-          <thead>
-            <tr class="border-b text-slate-500">
-              <th class="text-left py-1.5">Category</th>
-              <th class="text-right py-1.5">Portion</th>
-              <th class="text-right py-1.5">Percentage</th>
-            </tr>
-          </thead>
-          <tbody id="esb-cat-tbody" class="divide-y divide-slate-100"></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-</div>
-<!-- SELESAI: ESB SALES COMPOSITION -->
                 <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
                     <div class="lg:col-span-2 bg-white p-5 rounded-2xl border border-[#EFE5D5]">
                         <h3 class="font-bold text-base mb-3">Analisis Pareto Menu Terlaris</h3>
@@ -474,7 +479,6 @@
                     <span class="text-[11px] text-[#7D665E]">HPP menu otomatis diperbarui saat harga bahan berubah.</span>
                 </div>
 
-                <!-- Sub-tab 1: Bahan Baku & WIP -->
                 <div id="master-sub-ingredients" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
                     <form onsubmit="handleAddIngredient(event)" class="lg:col-span-4 bg-white p-5 rounded-2xl border border-[#EFE5D5] space-y-3 h-fit">
                         <div>
@@ -531,7 +535,6 @@
                     </div>
                 </div>
 
-                <!-- Sub-tab 2: Menu & BOM -->
                 <div id="master-sub-menus" class="hidden bg-white rounded-2xl border border-[#EFE5D5] overflow-hidden">
                     <div class="p-5 border-b border-[#EFE5D5] flex items-center justify-between">
                         <div>
@@ -561,7 +564,6 @@
             <!-- ========================================================= -->
             <section id="tab-production" class="tab-section hidden fade-in space-y-6">
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <!-- A. Pencatatan Waste / Spoilage -->
                     <div class="bg-white p-5 rounded-2xl border border-[#EFE5D5] space-y-4">
                         <div class="flex items-start gap-3">
                             <div class="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center shrink-0"><i data-lucide="trash-2" class="w-4 h-4 text-[#B80F0A]"></i></div>
@@ -601,7 +603,6 @@
                         </div>
                     </div>
 
-                    <!-- B. Produksi Batch / WIP -->
                     <div class="bg-white p-5 rounded-2xl border border-[#EFE5D5] space-y-4">
                         <div class="flex items-start gap-3">
                             <div class="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center shrink-0"><i data-lucide="chef-hat" class="w-4 h-4 text-[#9A6700]"></i></div>
@@ -692,7 +693,6 @@
             <!-- ========================================================= -->
             <section id="tab-backoffice" class="tab-section hidden fade-in space-y-6">
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <!-- Form Void 2-Kode -->
                     <form onsubmit="approveVoidRequest(event)" class="bg-white p-5 rounded-2xl border border-[#EFE5D5] space-y-3">
                         <h3 class="font-bold text-base text-[#2B1E1A] flex items-center gap-2">
                             <i data-lucide="shield-alert" class="w-4 h-4 text-[#B80F0A]"></i> Approval Void 2-Kode (Back Office)
@@ -714,7 +714,6 @@
                         <div id="bo-approval-output" class="hidden p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs"></div>
                     </form>
 
-                    <!-- Close Day / EOD -->
                     <form onsubmit="handleCloseDay(event)" class="bg-white p-5 rounded-2xl border border-[#EFE5D5] space-y-3">
                         <h3 class="font-bold text-base text-[#2B1E1A] flex items-center gap-2">
                             <i data-lucide="lock" class="w-4 h-4 text-[#F7C643]"></i> Tutup Hari / Close Day (EOD)
@@ -733,7 +732,6 @@
                     </form>
                 </div>
 
-                <!-- Audit Log Database -->
                 <div class="bg-white rounded-2xl border border-[#EFE5D5] overflow-hidden">
                     <div class="p-4 border-b border-[#EFE5D5] flex items-center justify-between">
                         <h3 class="font-bold text-sm text-[#2B1E1A]">Audit Log Sistem (Tersimpan di Database)</h3>
@@ -752,7 +750,7 @@
         </main>
     </div>
 
-    <!-- Modal Struk Cetak -->
+    <!-- Modals -->
     <div id="receipt-modal" class="fixed inset-0 bg-[#2B1E1A]/60 z-50 hidden items-center justify-center p-4 backdrop-blur-xs">
         <div class="bg-white w-full max-w-sm rounded-2xl border border-[#EFE5D5] shadow-xl p-5 space-y-4">
             <div class="text-center border-b border-dashed border-[#DFD2BE] pb-3">
@@ -771,7 +769,6 @@
         </div>
     </div>
 
-    <!-- Modal Konfirmasi Reset Demo Data -->
     <div id="reset-modal" class="fixed inset-0 bg-[#2B1E1A]/60 z-50 hidden items-center justify-center p-4 backdrop-blur-xs">
         <div class="bg-white w-full max-w-sm rounded-2xl border border-[#EFE5D5] shadow-xl p-5 space-y-4">
             <h3 class="font-extrabold text-base text-[#2B1E1A]">Reset Demo Data?</h3>
@@ -783,7 +780,6 @@
         </div>
     </div>
 
-    <!-- Modal Edit Bahan Baku -->
     <div id="edit-ing-modal" class="fixed inset-0 bg-[#2B1E1A]/60 z-50 hidden items-center justify-center p-4 backdrop-blur-xs">
         <form onsubmit="saveEditedIngredient(event)" class="bg-white w-full max-w-md rounded-2xl border border-[#EFE5D5] shadow-xl p-5 space-y-3">
             <div class="flex items-center justify-between border-b border-[#EFE5D5] pb-2">
@@ -819,7 +815,6 @@
         </form>
     </div>
 
-    <!-- Modal Edit Menu -->
     <div id="edit-menu-modal" class="fixed inset-0 bg-[#2B1E1A]/60 z-50 hidden items-center justify-center p-4 backdrop-blur-xs">
         <form onsubmit="saveEditedMenu(event)" class="bg-white w-full max-w-md rounded-2xl border border-[#EFE5D5] shadow-xl p-5 space-y-3">
             <div class="flex items-center justify-between border-b border-[#EFE5D5] pb-2">
@@ -850,7 +845,6 @@
         </form>
     </div>
 
-    <!-- Modal Cloud Sync Configuration -->
     <div id="cloud-config-modal" class="fixed inset-0 bg-[#2B1E1A]/60 z-50 hidden items-center justify-center p-4 backdrop-blur-xs">
         <form onsubmit="saveCloudConfig(event)" class="bg-white w-full max-w-md rounded-2xl border border-[#EFE5D5] shadow-xl p-5 space-y-3">
             <div class="flex items-center justify-between border-b border-[#EFE5D5] pb-2">
@@ -871,7 +865,6 @@
         </form>
     </div>
 
-    <!-- Modal Quick Service (Step 1 POS) -->
     <div id="quick-service-modal" class="fixed inset-0 bg-[#2B1E1A]/60 z-50 hidden items-center justify-center p-4 backdrop-blur-xs">
         <div class="bg-white w-full max-w-md rounded-2xl border border-[#EFE5D5] shadow-xl p-5 space-y-4">
             <div class="flex items-center justify-between border-b border-[#EFE5D5] pb-2">
@@ -903,7 +896,6 @@
         </div>
     </div>
 
-    <!-- Modal Detail Card / Non-Tunai Payment -->
     <div id="card-payment-modal" class="fixed inset-0 bg-[#2B1E1A]/60 z-50 hidden items-center justify-center p-4 backdrop-blur-xs">
         <form onsubmit="applyCardPaymentDetail(event)" class="bg-white w-full max-w-md rounded-2xl border border-[#EFE5D5] shadow-xl p-5 space-y-3">
             <div class="flex items-center justify-between border-b border-[#EFE5D5] pb-2">
@@ -932,7 +924,6 @@
         </form>
     </div>
 
-    <!-- Modal Payment Confirmation -->
     <div id="payment-confirm-modal" class="fixed inset-0 bg-[#2B1E1A]/60 z-50 hidden items-center justify-center p-4 backdrop-blur-xs">
         <div class="bg-white w-full max-w-md rounded-2xl border border-[#EFE5D5] shadow-xl p-5 space-y-4">
             <div class="flex items-center justify-between border-b border-[#EFE5D5] pb-2">
@@ -962,11 +953,9 @@
         const DEFAULT_LOGO_SVG = `
             <svg viewBox="0 0 220 200" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
                 <rect width="220" height="200" fill="#FFFFFF"/>
-                <!-- Ornamen / aksen kuning emas kiri & kanan -->
                 <path d="M84 96 C66 96, 56 80, 62 66 C66 56, 74 58, 72 68 C70 76, 76 82, 84 84 Z" fill="#F7C643"/>
                 <path d="M148 86 C160 80, 168 68, 162 58 C156 50, 148 56, 152 64 C155 70, 152 78, 146 82 Z" fill="#F7C643"/>
                 <path d="M150 92 C164 90, 174 82, 178 72 C180 68, 174 66, 170 72 C166 78, 158 84, 148 86 Z" fill="#F7C643"/>
-                <!-- Burung Hantu Kiri (Kuning Emas + Outline Merah Crimson) -->
                 <path d="M84 98 L84 68 C84 52, 114 52, 114 68 L114 98 Z" fill="#F7C643" stroke="#B80F0A" stroke-width="4" stroke-linejoin="round"/>
                 <path d="M85 68 L99 80 L113 68" fill="none" stroke="#B80F0A" stroke-width="3.5" stroke-linejoin="round"/>
                 <circle cx="92" cy="70" r="2.5" fill="#B80F0A"/>
@@ -975,7 +964,6 @@
                 <path d="M114 82 C102 82, 98 90, 98 98" fill="none" stroke="#B80F0A" stroke-width="3"/>
                 <line x1="104" y1="88" x2="104" y2="95" stroke="#B80F0A" stroke-width="2.5" stroke-linecap="round"/>
                 <line x1="109" y1="90" x2="109" y2="96" stroke="#B80F0A" stroke-width="2.5" stroke-linecap="round"/>
-                <!-- Burung Hantu Kanan (Salmon/Terakota + Outline Merah Crimson) -->
                 <path d="M114 98 L114 60 C114 42, 148 42, 148 60 L148 92 Z" fill="#F28C6B" stroke="#B80F0A" stroke-width="4" stroke-linejoin="round"/>
                 <path d="M114 55 L126 60 L131 66 L136 60 L148 55" fill="none" stroke="#B80F0A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
                 <circle cx="125" cy="64" r="5" fill="#F28C6B" stroke="#B80F0A" stroke-width="2.5"/>
@@ -983,9 +971,7 @@
                 <circle cx="125" cy="64" r="2" fill="#B80F0A"/>
                 <circle cx="137" cy="64" r="2" fill="#B80F0A"/>
                 <path d="M114 78 C124 80, 134 86, 138 95" fill="none" stroke="#B80F0A" stroke-width="3"/>
-                <!-- Garis lengkung bawah yang menyambung ke huruf i -->
                 <path d="M84 98 C108 106, 142 92, 168 92 C188 92, 192 108, 180 128 C170 144, 152 152, 142 150" fill="none" stroke="#B80F0A" stroke-width="4.5" stroke-linecap="round"/>
-                <!-- Teks Skrip Sejoli -->
                 <text x="108" y="148" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-weight="700" font-size="48" fill="#B80F0A" letter-spacing="1">Sejoli</text>
             </svg>
         `;
@@ -1003,272 +989,6 @@
                 if (el) el.innerHTML = html;
             });
         }
-/* MULAI: ESB LIVE VIEW JS */
-function getLocalDateKey(dateObj = new Date()) {
-  const y = dateObj.getFullYear();
-  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
-  const d = String(dateObj.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-function normalizeTxDate(tx) {
-  if (!tx) return '';
-  const raw = tx.date || tx.tanggal || tx.createdAt || tx.timestamp || '';
-  if (!raw) return '';
-  if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw)) {
-    return raw.slice(0, 10);
-  }
-  const dt = new Date(raw);
-  return Number.isNaN(dt.getTime()) ? '' : getLocalDateKey(dt);
-}
-
-function normalizeHourKey(tx) {
-  const raw = tx?.time || tx?.jam || tx?.createdAt || tx?.timestamp || '';
-  if (typeof raw === 'string') {
-    const m = raw.match(/(\d{1,2}):\d{2}/);
-    if (m) return `${String(m[1]).padStart(2, '0')}:00`;
-  }
-  const dt = new Date(raw || tx?.date || Date.now());
-  if (Number.isNaN(dt.getTime())) return '00:00';
-  return `${String(dt.getHours()).padStart(2, '0')}:00`;
-}
-
-function normalizeCategoryBucket(rawCat) {
-  const c = String(rawCat || '').trim().toLowerCase();
-  if (
-    c.includes('food') || c.includes('makanan') || c.includes('rice') ||
-    c.includes('bowl') || c.includes('pasta') || c.includes('meal')
-  ) return 'Food';
-  if (
-    c.includes('drink') || c.includes('minuman') || c.includes('coffee') ||
-    c.includes('kopi') || c.includes('tea') || c.includes('latte')
-  ) return 'Drink';
-  if (
-    c.includes('snack') || c.includes('bakery') || c.includes('roti') ||
-    c.includes('toast') || c.includes('kue') || c.includes('pastry')
-  ) return 'Snack';
-  return 'Others';
-}
-
-function formatIdr(n) {
-  return 'Rp ' + Number(n || 0).toLocaleString('id-ID');
-}
-
-function getSejoliState() {
-  if (window.appState) return window.appState;
-  if (typeof state !== 'undefined' && state) return state;
-  if (typeof db !== 'undefined' && db) return db;
-  return {};
-}
-
-function getDailySalesArchive(rawTx = [], menuMaster = []) {
-  const archive = {};
-  (Array.isArray(rawTx) ? rawTx : []).forEach(tx => {
-    const norm = normalizeTransactionRecord(tx, menuMaster);
-    const day = norm.date || getLocalDateKey();
-    if (!archive[day]) archive[day] = [];
-    archive[day].push(norm);
-  });
-  return archive; // Riwayat tetap tersimpan per tanggal (YYYY-MM-DD)
-}
-
-function resetEsbToToday() {
-  const today = getLocalDateKey();
-  const startEl = document.getElementById('esb-start-date');
-  const endEl = document.getElementById('esb-end-date');
-  if (startEl) startEl.value = today;
-  if (endEl) endEl.value = today;
-  renderEsbLiveView();
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  const today = getLocalDateKey();
-  const startEl = document.getElementById('esb-start-date');
-  const endEl = document.getElementById('esb-end-date');
-  // Reset tampilan awal ke hari ini, tanpa menghapus riwayat tanggal lama
-  if (startEl) startEl.value = today;
-  if (endEl) endEl.value = today;
-  setTimeout(renderEsbLiveView, 250);
-});
-}
-
-function drawDonutFallback(canvas, labels, values, colors) {
-  if (!canvas || !canvas.parentElement) return;
-  const parent = canvas.parentElement;
-  const total = values.reduce((a, b) => a + Number(b || 0), 0);
-  const size = 210;
-  const r = 72;
-  const circ = 2 * Math.PI * r;
-  let offset = 0;
-
-  const slices = total === 0
-    ? `<circle cx="105" cy="105" r="${r}" fill="none" stroke="#e2e8f0" stroke-width="34"/>`
-    : values.map((v, i) => {
-        const num = Number(v || 0);
-        const len = (num / total) * circ;
-        const el = `<circle cx="105" cy="105" r="${r}" fill="none" stroke="${colors[i % colors.length]}" stroke-width="34" stroke-dasharray="${len} ${circ}" stroke-dashoffset="${-offset}" transform="rotate(-90 105 105)"/>`;
-        offset += len;
-        return el;
-      }).join('');
-
-  parent.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 210 210" aria-label="${(labels || []).join(', ')}">${slices}</svg>`;
-}
-
-function renderCompositionTable(tbodyId, rows, colors, total) {
-  const tbody = document.getElementById(tbodyId);
-  if (!tbody) return;
-
-  if (!rows.length || total === 0) {
-    tbody.innerHTML = `<tr><td colspan="3" class="py-3 text-center text-slate-400">Belum ada data pada rentang tanggal ini</td></tr>`;
-    return;
-  }
-
-  tbody.innerHTML = rows.map(([label, val], idx) => {
-    const pct = ((val / total) * 100).toFixed(2).replace('.', ',');
-    const color = colors[idx % colors.length];
-    return `
-      <tr>
-        <td class="py-1.5 flex items-center gap-2">
-          <span class="inline-block w-3 h-3 rounded-xs" style="background:${color}"></span>
-          <span>${label}</span>
-        </td>
-        <td class="py-1.5 text-right font-medium">${Number(val).toLocaleString('id-ID')}</td>
-        <td class="py-1.5 text-right text-slate-600">${pct} %</td>
-      </tr>
-    `;
-  }).join('') + `
-    <tr class="font-semibold border-t">
-      <td class="py-1.5">Total</td>
-      <td class="py-1.5 text-right">${Number(total).toLocaleString('id-ID')}</td>
-      <td class="py-1.5 text-right">100,00 %</td>
-    </tr>
-  `;
-}
-
-function renderEsbSalesComposition(activeTx) {
-  const hourPalette = ['#1f1629', '#b89f8d', '#b8370b', '#2f8f6b', '#2563eb', '#d97706'];
-  const catPalette = ['#3d8f6b', '#94a3b8', '#7c3aed', '#1e3a5f'];
-
-  const hourMap = {};
-  const catMap = { Food: 0, Drink: 0, Snack: 0, Others: 0 };
-
-  (activeTx || []).forEach(tx => {
-    const txTotal = Number(tx.netTotal ?? tx.net_sales ?? tx.total ?? 0);
-    const hr = normalizeHourKey(tx);
-    hourMap[hr] = (hourMap[hr] || 0) + txTotal;
-
-    if (Array.isArray(tx.items) && tx.items.length) {
-      tx.items.forEach(it => {
-        const bucket = normalizeCategoryBucket(it.category || it.kategori);
-        const sub = Number(it.subtotal ?? (Number(it.price || 0) * Number(it.qty || 1)) ?? 0);
-        catMap[bucket] += sub;
-      });
-    } else {
-      const bucket = normalizeCategoryBucket(tx.category || tx.kategori);
-      catMap[bucket] += txTotal;
-    }
-  });
-
-  const hourRows = Object.entries(hourMap).sort((a, b) => a[0].localeCompare(b[0]));
-  const hourTotal = hourRows.reduce((s, [, v]) => s + v, 0);
-
-  const catRows = Object.entries(catMap);
-  const catTotal = catRows.reduce((s, [, v]) => s + v, 0);
-
-  renderCompositionTable('esb-time-tbody', hourRows, hourPalette, hourTotal);
-  renderCompositionTable('esb-cat-tbody', catRows, catPalette, catTotal);
-
-  const timeCanvas = document.getElementById('esb-time-donut');
-  const catCanvas = document.getElementById('esb-cat-donut');
-  if (timeCanvas) drawDonutFallback(timeCanvas, hourRows.map(r => r[0]), hourRows.map(r => r[1]), hourPalette);
-  if (catCanvas) drawDonutFallback(catCanvas, catRows.map(r => r[0]), catRows.map(r => r[1]), catPalette);
-}
-
-function renderEsbLiveView() {
-  const today = getLocalDateKey();
-  const startEl = document.getElementById('esb-start-date');
-  const endEl = document.getElementById('esb-end-date');
-
-  if (startEl && !startEl.value) startEl.value = today;
-  if (endEl && !endEl.value) endEl.value = today;
-
-  const startDate = startEl ? startEl.value : today;
-  const endDate = endEl ? endEl.value : today;
-
-  const labelEl = document.getElementById('esb-date-label');
-  if (labelEl) {
-    const fmt = d => d ? d.split('-').reverse().join('-') : '-';
-    labelEl.textContent = startDate === endDate ? fmt(startDate) : `${fmt(startDate)} s.d. ${fmt(endDate)}`;
-  }
-
-  const st = getSejoliState();
-  const allTx = rawTx.map(tx => normalizeTransactionRecord(tx, menuMaster));
-const inRange = item => item.date >= startDate && item.date <= endDate;
-
-const filteredTx = allTx.filter(inRange);
-const isVoid = t => ['VOID', 'VOID_APPROVED', 'CANCELLED', 'BATAL'].includes(String(t.status || '').toUpperCase());
-const activeTx = filteredTx.filter(t => !isVoid(t));
-const voidTx = filteredTx.filter(isVoid);
-
-  const netSales = activeTx.reduce((s, t) => s + Number(t.netTotal ?? t.net_sales ?? t.total ?? 0), 0);
-  const grossSales = filteredTx.reduce((s, t) => s + Number(t.grossTotal ?? t.gross_sales ?? t.total ?? 0), 0);
-  const cancelledSales = voidTx.reduce((s, t) => s + Number(t.total ?? t.netTotal ?? 0), 0);
-  const paxTotal = activeTx.reduce((s, t) => s + Number(t.pax || t.guests || 1), 0);
-  const billCount = activeTx.length;
-
-  const pendingArr = Array.isArray(st.pendingPreorders) ? st.pendingPreorders.filter(inRange) : [];
-  const removedArr = Array.isArray(st.removedItems) ? st.removedItems.filter(inRange) : [];
-  const nonSalesArr = Array.isArray(st.nonSalesTransactions) ? st.nonSalesTransactions.filter(inRange) : [];
-
-  const pendingNetSales = pendingArr.reduce((s, x) => s + Number(x.total ?? x.amount ?? 0), 0);
-  const removedItemTotal = removedArr.reduce((s, x) => s + Number(x.total ?? x.price ?? 0), 0);
-  const nonSalesCount = nonSalesArr.length;
-
-  const avgPerPax = paxTotal > 0 ? Math.round(netSales / paxTotal) : 0;
-  const avgPerBill = billCount > 0 ? Math.round(netSales / billCount) : 0;
-
-  const cards = [
-    { label: 'NET SALES', val: formatIdr(netSales), color: 'bg-teal-600', icon: 'banknote' },
-    { label: 'GROSS SALES', val: formatIdr(grossSales), color: 'bg-teal-600', icon: 'banknote' },
-    { label: 'PENDING NET SALES', val: formatIdr(pendingNetSales), color: 'bg-emerald-600', icon: 'hourglass' },
-    { label: 'REMOVED / DELETED ITEM', val: formatIdr(removedItemTotal), color: 'bg-orange-500', icon: 'ban' },
-    { label: 'NON SALES TRANSACTION', val: String(nonSalesCount), color: 'bg-orange-500', icon: 'gift' },
-    { label: 'CANCELLED OR VOID SALES', val: formatIdr(cancelledSales), color: 'bg-orange-500', icon: 'ban' },
-    { label: 'PAX TOTAL', val: String(paxTotal), color: 'bg-blue-700', icon: 'users' },
-    { label: 'AVERAGE NET SALES PER PAX', val: formatIdr(avgPerPax), color: 'bg-blue-700', icon: 'banknote' },
-    { label: 'NUMBER OF BILL', val: String(billCount), color: 'bg-amber-500', icon: 'file-text' },
-    { label: 'AVERAGE NET SALES PER BILL', val: formatIdr(avgPerBill), color: 'bg-amber-500', icon: 'banknote' }
-  ];
-
-  const grid = document.getElementById('esb-kpi-grid');
-  if (grid) {
-    grid.innerHTML = cards.map(c => `
-      <div class="flex items-center bg-slate-50 border border-slate-200 rounded-md overflow-hidden">
-        <div class="w-20 self-stretch ${c.color} text-white flex items-center justify-center shrink-0">
-          <i data-lucide="${c.icon}" class="w-8 h-8"></i>
-        </div>
-        <div class="flex-1 px-4 py-3 flex items-center justify-between gap-2">
-          <div>
-            <div class="text-[11px] font-semibold tracking-wide text-slate-600 uppercase">${c.label}</div>
-            <div class="text-2xl font-bold text-teal-700 mt-0.5">${c.val}</div>
-          </div>
-          ${c.arrow ? '<span class="w-6 h-6 rounded-full bg-rose-500 text-white text-xs flex items-center justify-center">&rsaquo;</span>' : ''}
-        </div>
-      </div>
-    `).join('');
-  }
-
-  renderEsbSalesComposition(activeTx, startDate, endDate);
-
-  if (window.lucide && typeof window.lucide.createIcons === 'function') {
-    window.lucide.createIcons();
-  }
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  setTimeout(renderEsbLiveView, 250);
-});
-/* SELESAI: ESB LIVE VIEW JS */
 
         function triggerLogoUpload() { document.getElementById('logo-upload-input')?.click(); }
 
@@ -1342,6 +1062,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 document.getElementById('page-title').textContent = TAB_META[tab][0];
                 document.getElementById('page-subtitle').textContent = TAB_META[tab][1];
             }
+            if (tab === 'dashboard' && typeof renderEsbLiveView === 'function') {
+                renderEsbLiveView();
+            }
             const sidebar = document.getElementById('sidebar');
             if (sidebar && window.innerWidth < 1024 && !sidebar.classList.contains('-translate-x-full')) {
                 toggleSidebar();
@@ -1359,9 +1082,11 @@ document.addEventListener('DOMContentLoaded', () => {
         function confirmResetDemoData() {}
 
         function exportCSVReport() {
-            const headers = ['Order ID', 'Antrean', 'Pelanggan', 'Tipe', 'Metode', 'Status', 'Total (Rp)'];
+            const headers = ['Order ID', 'Tanggal', 'Jam', 'Antrean', 'Pelanggan', 'Tipe', 'Metode', 'Status', 'Total (Rp)'];
             const rows = stateV2.orders.map(o => [
                 o.id,
+                o.date || o.createdDate || '',
+                o.time || '',
                 o.queueNo,
                 `"${String(o.customerName || '').replace(/"/g, '""')}"`,
                 o.type,
@@ -1369,16 +1094,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 o.status,
                 o.total
             ]);
-            // Tambahkan BOM UTF-8 dan sep=; agar Excel Indonesia otomatis membagi kolom dengan rapi
             const csvContent = '\uFEFFsep=;\r\n' + [headers.join(';'), ...rows.map(r => r.join(';'))].join('\r\n');
             const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `sejoli-erp-pos-${new Date().toISOString().slice(0,10)}.csv`;
+            a.download = `sejoli-erp-pos-${getLocalDateKey()}.csv`;
             a.click();
             URL.revokeObjectURL(url);
-            showToast('Laporan CSV (format kolom Excel rapi) berhasil diunduh.');
+            showToast('Laporan CSV berhasil diunduh.');
         }
 
         function downloadIngredientTemplate() {
@@ -1460,86 +1184,21 @@ document.addEventListener('DOMContentLoaded', () => {
                 { id: 'ING-09', name: 'Saus Katsu WIP', unit: 'ml', stock: 1500, minStock: 300, unitCost: 25 }
             ],
             menus: [
-                {
-                    id: 'MNU-01',
-                    name: 'Japanese Chicken Katsu Rice Bowl',
-                    category: 'Makanan Berat',
-                    price: 26000,
-                    bom: [
-                        { ingredientId: 'ING-01', qty: 180 },
-                        { ingredientId: 'ING-02', qty: 120 },
-                        { ingredientId: 'ING-03', qty: 40 },
-                        { ingredientId: 'ING-09', qty: 40 }
-                    ]
-                },
-                {
-                    id: 'MNU-02',
-                    name: 'Dirty Latte',
-                    category: 'Kopi & Minuman',
-                    price: 22000,
-                    bom: [
-                        { ingredientId: 'ING-04', qty: 18 },
-                        { ingredientId: 'ING-05', qty: 180 },
-                        { ingredientId: 'ING-06', qty: 15 }
-                    ]
-                },
-                {
-                    id: 'MNU-03',
-                    name: 'Es Kopi Susu Sejoli',
-                    category: 'Kopi & Minuman',
-                    price: 18000,
-                    bom: [
-                        { ingredientId: 'ING-04', qty: 16 },
-                        { ingredientId: 'ING-05', qty: 150 },
-                        { ingredientId: 'ING-06', qty: 25 }
-                    ]
-                },
-                {
-                    id: 'MNU-04',
-                    name: 'Crispy Egg Toast',
-                    category: 'Snack & Dessert',
-                    price: 16000,
-                    bom: [
-                        { ingredientId: 'ING-07', qty: 1 },
-                        { ingredientId: 'ING-02', qty: 50 },
-                        { ingredientId: 'ING-09', qty: 20 }
-                    ]
-                },
-                {
-                    id: 'EXT-01',
-                    name: 'Extra Telur',
-                    category: 'Extra & Kemasan',
-                    price: 4000,
-                    bom: [{ ingredientId: 'ING-02', qty: 45 }]
-                },
-                {
-                    id: 'EXT-02',
-                    name: 'Nasi Tambah',
-                    category: 'Extra & Kemasan',
-                    price: 5000,
-                    bom: [{ ingredientId: 'ING-01', qty: 120 }]
-                },
-                {
-                    id: 'EXT-03',
-                    name: 'Extra Saus WIP',
-                    category: 'Extra & Kemasan',
-                    price: 3000,
-                    bom: [{ ingredientId: 'ING-09', qty: 30 }]
-                },
-                {
-                    id: 'PKG-01',
-                    name: 'Kemasan Takeaway Bowl',
-                    category: 'Extra & Kemasan',
-                    price: 2000,
-                    bom: [{ ingredientId: 'ING-08', qty: 1 }]
-                }
+                { id: 'MNU-01', name: 'Japanese Chicken Katsu Rice Bowl', category: 'Makanan Berat', price: 26000, bom: [{ ingredientId: 'ING-01', qty: 180 }, { ingredientId: 'ING-02', qty: 120 }, { ingredientId: 'ING-03', qty: 40 }, { ingredientId: 'ING-09', qty: 40 }] },
+                { id: 'MNU-02', name: 'Dirty Latte', category: 'Kopi & Minuman', price: 22000, bom: [{ ingredientId: 'ING-04', qty: 18 }, { ingredientId: 'ING-05', qty: 180 }, { ingredientId: 'ING-06', qty: 15 }] },
+                { id: 'MNU-03', name: 'Es Kopi Susu Sejoli', category: 'Kopi & Minuman', price: 18000, bom: [{ ingredientId: 'ING-04', qty: 16 }, { ingredientId: 'ING-05', qty: 150 }, { ingredientId: 'ING-06', qty: 25 }] },
+                { id: 'MNU-04', name: 'Crispy Egg Toast', category: 'Snack & Dessert', price: 16000, bom: [{ ingredientId: 'ING-07', qty: 1 }, { ingredientId: 'ING-02', qty: 50 }, { ingredientId: 'ING-09', qty: 20 }] },
+                { id: 'EXT-01', name: 'Extra Telur', category: 'Extra & Kemasan', price: 4000, bom: [{ ingredientId: 'ING-02', qty: 45 }] },
+                { id: 'EXT-02', name: 'Nasi Tambah', category: 'Extra & Kemasan', price: 5000, bom: [{ ingredientId: 'ING-01', qty: 120 }] },
+                { id: 'EXT-03', name: 'Extra Saus WIP', category: 'Extra & Kemasan', price: 3000, bom: [{ ingredientId: 'ING-09', qty: 30 }] },
+                { id: 'PKG-01', name: 'Kemasan Takeaway Bowl', category: 'Extra & Kemasan', price: 2000, bom: [{ ingredientId: 'ING-08', qty: 1 }] }
             ],
             procurements: [
                 { id: 'PRC-1001', ingredientId: 'ING-01', qty: 5000, totalCost: 90000, newWac: 18 },
                 { id: 'PRC-1002', ingredientId: 'ING-04', qty: 1000, totalCost: 180000, newWac: 180 }
             ],
             wastes: [
-                { id: 'WST-01', timestamp: new Date().toLocaleString('id-ID'), ingredientId: 'ING-05', qty: 200, lossValue: 4000, reason: 'Tumpah saat kalibrasi steamer' }
+                { id: 'WST-01', date: getLocalDateKey(), timestamp: new Date().toLocaleString('id-ID'), ingredientId: 'ING-05', qty: 200, lossValue: 4000, reason: 'Tumpah saat kalibrasi steamer' }
             ],
             opnameLogs: []
         };
@@ -1560,17 +1219,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 {
                     id: 'ORD-101', queueNo: 'A-01', customerName: 'Rina (FTMD)', type: 'DINE_IN',
                     paymentMethod: 'QRIS', paymentRef: 'QR-8821', status: 'PAID', pickupStatus: 'READY_TO_CALL',
-                    createdDate: new Date().toISOString().slice(0, 10), fulfillmentDate: new Date().toISOString().slice(0, 10),
-                    discount: 0, packagingFee: 0, total: 26000, cogsSnapshot: 13500,
-                    items: [{ menuId: 'MNU-01', name: 'Japanese Chicken Katsu Rice Bowl', qty: 1, price: 26000, cogs: 13500, note: 'Less spicy', addOns: [] }],
+                    date: getLocalDateKey(), time: '10:15', createdAt: new Date().toISOString(),
+                    createdDate: getLocalDateKey(), fulfillmentDate: getLocalDateKey(),
+                    pax: 1, discount: 0, packagingFee: 0, grossTotal: 26000, netTotal: 26000, total: 26000, cogsSnapshot: 13500,
+                    items: [{ menuId: 'MNU-01', name: 'Japanese Chicken Katsu Rice Bowl', category: 'Food', qty: 1, price: 26000, subtotal: 26000, cogs: 13500, note: 'Less spicy', addOns: [] }],
                     voidMeta: null, idempotencyKey: 'IDEMP-101'
                 },
                 {
                     id: 'ORD-102', queueNo: 'A-02', customerName: 'Bima', type: 'PREORDER',
                     paymentMethod: 'TRANSFER', paymentRef: 'TRF-201', status: 'PREORDER_PAID', pickupStatus: 'QUEUED',
-                    createdDate: new Date().toISOString().slice(0, 10), fulfillmentDate: new Date().toISOString().slice(0, 10),
-                    discount: 0, packagingFee: 0, total: 22000, cogsSnapshot: 8370,
-                    items: [{ menuId: 'MNU-02', name: 'Dirty Latte', qty: 1, price: 22000, cogs: 8370, note: 'Es dikit', addOns: [] }],
+                    date: getLocalDateKey(), time: '11:05', createdAt: new Date().toISOString(),
+                    createdDate: getLocalDateKey(), fulfillmentDate: getLocalDateKey(),
+                    pax: 1, discount: 0, packagingFee: 0, grossTotal: 22000, netTotal: 22000, total: 22000, cogsSnapshot: 8370,
+                    items: [{ menuId: 'MNU-02', name: 'Dirty Latte', category: 'Drink', qty: 1, price: 22000, subtotal: 22000, cogs: 8370, note: 'Es dikit', addOns: [] }],
                     voidMeta: null, idempotencyKey: 'IDEMP-102'
                 }
             ],
@@ -1579,7 +1240,7 @@ document.addEventListener('DOMContentLoaded', () => {
             wipLogs: [],
             stockConflicts: [],
             syncQueue: [],
-            voidRequests: {}, // reqCode -> { orderId, reason, isWaste, approvalCode, status }
+            voidRequests: {},
             auditLogs: [
                 { time: new Date().toLocaleString('id-ID'), role: 'BACKOFFICE', action: 'SEED', detail: 'Inisialisasi Sejoli ERP & POS v2' }
             ]
@@ -1613,9 +1274,10 @@ document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('rcpt-customer').textContent = order.customerName;
             document.getElementById('rcpt-body').innerHTML = `
                 <div class="flex justify-between text-[#6E5850]"><span>Order ID</span><span class="font-mono font-bold">${order.id}</span></div>
+                <div class="flex justify-between text-[#6E5850]"><span>Tanggal / Jam</span><span class="font-bold">${order.date || order.createdDate || ''} • ${order.time || ''}</span></div>
                 <div class="flex justify-between text-[#6E5850]"><span>Layanan / Bayar</span><span class="font-bold">${order.type} • ${order.paymentMethod}</span></div>
                 <div class="border-t border-dashed border-[#DFD2BE] my-2 pt-2 space-y-1">
-                    ${order.items.map(it => `<div class="flex justify-between"><span>${it.qty}x ${it.name}${it.note ? ` (${it.note})` : ''}</span><span class="font-bold">${formatRp(it.price * it.qty)}</span></div>`).join('')}
+                    ${order.items.map(it => `<div class="flex justify-between"><span>${it.qty}x ${it.name}${it.note ? ` (${it.note})` : ''}</span><span class="font-bold">${formatRp(it.subtotal ?? (it.price * it.qty))}</span></div>`).join('')}
                 </div>
                 <div class="flex justify-between border-t border-dashed border-[#DFD2BE] pt-2 text-sm font-extrabold">
                     <span>Total</span><span class="text-[#B80F0A]">${formatRp(order.total)}</span>
@@ -1671,7 +1333,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         let stateV2 = loadV2();
-        let cartV2 = []; // { menuId, qty, note, addOnIds: [] }
+        let cartV2 = [];
         let payMethodV2 = 'CASH';
         let posCatV2 = 'ALL';
         let posPaxV2 = 1;
@@ -1871,7 +1533,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const res = await fetch(url);
                 const data = await res.json();
                 if (data && data.ingredients && data.menus) {
-                    stateV2 = data;
+                    stateV2 = { ...JSON.parse(JSON.stringify(DEFAULT_V2)), ...data };
                     localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(stateV2));
                     renderAllV2();
                     showToast('Data terbaru berhasil ditarik dari Cloud!');
@@ -1930,15 +1592,6 @@ document.addEventListener('DOMContentLoaded', () => {
             renderPOSMenu();
         }
 
-        function selectPaymentMethod(m) {
-            payMethodV2 = m;
-            document.querySelectorAll('.pay-btn').forEach(b => {
-                b.className = b.dataset.pay === m
-                    ? 'pay-btn py-2 rounded-xl border-2 border-[#B80F0A] bg-[#B80F0A]/10 text-[#B80F0A] font-bold text-[11px]'
-                    : 'pay-btn py-2 rounded-xl border border-[#DFD2BE] text-[#5C4740] font-semibold text-[11px]';
-            });
-        }
-
         function computeOrderBOM(items, orderType) {
             const req = {};
             let subtotal = 0, cogs = 0;
@@ -1978,20 +1631,11 @@ document.addEventListener('DOMContentLoaded', () => {
             renderPOSCartV2();
         }
 
-        function toggleCartAddOn(idx, addOnId) {
-            const item = cartV2[idx];
-            if (!item) return;
-            const pos = item.addOnIds.indexOf(addOnId);
-            if (pos >= 0) item.addOnIds.splice(pos, 1);
-            else item.addOnIds.push(addOnId);
-            renderPOSCartV2();
-        }
-
         function clearCart() { cartV2 = []; renderPOSCartV2(); }
         function cancelFailedPayment() { cartV2 = []; renderPOSCartV2(); addAudit('PAYMENT_CANCEL', 'Pembayaran gagal/dibatalkan (bukan draft)'); showToast('Transaksi dibatalkan langsung.', 'warning'); }
 
         function checkoutPOS() {
-            const today = new Date().toISOString().slice(0, 10);
+            const today = getLocalDateKey();
             if (stateV2.eodClosedDate === today) return showToast('Hari ini sudah Close Day (EOD) & terkunci!', 'error');
             const customerName = document.getElementById('pos-customer-name').value.trim();
             if (!customerName) return showToast('Nama pelanggan WAJIB diisi untuk pemanggilan struk!', 'error');
@@ -2001,7 +1645,6 @@ document.addEventListener('DOMContentLoaded', () => {
             const fulfillmentDate = orderType === 'PREORDER' ? (document.getElementById('pos-fulfillment-date').value || today) : today;
             const { req, subtotal, packagingFee, cogs } = computeOrderBOM(cartV2, orderType);
 
-            // Blokir jika stok BOM tidak cukup (kecuali simulasi offline tetap antre lalu flag konflik saat sync)
             if (!stateV2.isOffline) {
                 for (const [ingId, need] of Object.entries(req)) {
                     const ing = stateV2.ingredients.find(i => i.id === ingId);
@@ -2014,7 +1657,6 @@ document.addEventListener('DOMContentLoaded', () => {
             const isPreorderFuture = orderType === 'PREORDER' && fulfillmentDate > today;
             const status = isPreorderFuture ? 'PREORDER_PAID' : 'PAID';
 
-            // Potong stok BOM jika bukan pre-order masa depan
             if (!isPreorderFuture) {
                 for (const [ingId, need] of Object.entries(req)) {
                     const ing = stateV2.ingredients.find(i => i.id === ingId);
@@ -2026,34 +1668,67 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             const promo = document.getElementById('pos-promo').value;
-            let discount = promo === 'CIVITAS10' ? Math.round(subtotal * 0.1) : (promo === 'BUNDLING_3K' ? 3000 : 0);
+            const discount = promo === 'CIVITAS10' ? Math.round(subtotal * 0.1) : (promo === 'BUNDLING_3K' ? 3000 : 0);
             const total = Math.max(0, subtotal + packagingFee - discount);
             const queueNo = 'A-' + String(stateV2.orders.length + 1).padStart(2, '0');
 
-            const order = {
-                id: 'ORD-' + Date.now().toString().slice(-5),
-                queueNo, customerName, type: orderType,
-                paymentMethod: payMethodV2,
-                paymentRef: posPaymentRefV2 || ('REF-' + Date.now().toString().slice(-4)),
-                status, pickupStatus: 'QUEUED',
-                createdDate: today, fulfillmentDate,
-                discount, packagingFee, total, cogsSnapshot: cogs,
-                items: cartV2.map(c => {
-                    const m = stateV2.menus.find(x => x.id === c.menuId);
-                    const addTotal = c.addOnIds.reduce((s, id) => s + (ADDONS.find(a => a.id === id)?.price || 0), 0);
-                    return { menuId: m.id, name: m.name, qty: c.qty, price: m.price + addTotal, note: c.note, addOnIds: [...c.addOnIds] };
-                }),
-                voidMeta: null, idempotencyKey: 'IDEMP-' + Date.now()
-            };
+            const normalizedItems = cartV2.map(c => {
+                const m = stateV2.menus.find(x => x.id === c.menuId) || {};
+                const addTotal = (c.addOnIds || []).reduce((s, id) => s + (ADDONS.find(a => a.id === id)?.price || 0), 0);
+                const qty = Math.max(1, Number(c.qty || 1));
+                const price = Number(m.price || 0) + addTotal;
+                const subtotalItem = qty * price;
+                return {
+                    menuId: m.id || c.menuId,
+                    name: m.name || 'Item',
+                    category: normalizeCategoryBucket(m.category),
+                    qty,
+                    price,
+                    subtotal: subtotalItem,
+                    note: c.note || '',
+                    addOnIds: [...(c.addOnIds || [])]
+                };
+            });
 
-            stateV2.orders.unshift(order);
-            if (stateV2.isOffline) stateV2.syncQueue.push({ type: 'ORDER', orderId: order.id });
-            addAudit('POS_CHECKOUT', `${order.id} (${orderType}, ${status}) - ${customerName} - ${formatRp(total)}`);
+            const payload = buildSejoliCheckoutPayload({
+                cartItems: normalizedItems,
+                menuMaster: stateV2.menus,
+                subtotal,
+                packagingFee,
+                discount,
+                pax: posPaxV2,
+                status,
+                extra: {
+                    id: 'ORD-' + Date.now().toString().slice(-5),
+                    queueNo,
+                    customerName,
+                    type: orderType,
+                    paymentMethod: payMethodV2,
+                    paymentRef: posPaymentRefV2 || ('REF-' + Date.now().toString().slice(-4)),
+                    pickupStatus: 'QUEUED',
+                    createdDate: today,
+                    fulfillmentDate,
+                    discount,
+                    packagingFee,
+                    total,
+                    cogsSnapshot: cogs,
+                    items: normalizedItems,
+                    voidMeta: null,
+                    idempotencyKey: 'IDEMP-' + Date.now()
+                }
+            });
+
+            stateV2.orders.unshift(payload);
+            if (stateV2.isOffline) stateV2.syncQueue.push({ type: 'ORDER', orderId: payload.id });
+            addAudit('POS_CHECKOUT', `${payload.id} (${orderType}, ${status}) - ${customerName} - ${formatRp(total)}`);
             cartV2 = [];
+            posPaymentConfirmedV2 = false;
+            posPaidAmountV2 = 0;
+            posPaymentRefV2 = '';
             document.getElementById('pos-customer-name').value = '';
             saveV2();
             renderAllV2();
-            openReceiptModal(order);
+            openReceiptModal(payload);
         }
 
         function fulfillPreOrder(orderId) {
@@ -2068,8 +1743,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 const ing = stateV2.ingredients.find(i => i.id === ingId);
                 ing.stock = Math.round((ing.stock - need) * 100) / 100;
             }
+            const now = new Date();
             ord.status = 'FULFILLED';
-            ord.fulfillmentDate = new Date().toISOString().slice(0, 10);
+            ord.date = getLocalDateKey(now);
+            ord.time = getLocalTimeKey(now);
+            ord.fulfillmentDate = getLocalDateKey(now);
             addAudit('PREORDER_FULFILL', `${ord.id} diserahkan & potong stok BOM`);
             saveV2();
             renderAllV2();
@@ -2136,7 +1814,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const ing = stateV2.ingredients.find(i => i.id === ingId);
                     if (ing) loss += ing.unitCost * qty;
                 }
-                stateV2.wastes.unshift({ id: 'WST-' + Date.now().toString().slice(-4), timestamp: new Date().toLocaleString('id-ID'), ingredientId: 'ING-02', qty: 1, lossValue: loss, reason: `Void Reject: ${req.reason}` });
+                stateV2.wastes.unshift({ id: 'WST-' + Date.now().toString().slice(-4), date: getLocalDateKey(), timestamp: new Date().toLocaleString('id-ID'), ingredientId: 'ING-02', qty: 1, lossValue: loss, reason: `Void Reject: ${req.reason}` });
             } else if (ord.status !== 'PREORDER_PAID') {
                 for (const [ingId, qty] of Object.entries(bomMap)) {
                     const ing = stateV2.ingredients.find(i => i.id === ingId);
@@ -2156,9 +1834,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         function handleCloseDay(e) {
             e.preventDefault();
-            const today = new Date().toISOString().slice(0, 10);
+            const today = getLocalDateKey();
             const expectedCash = stateV2.orders
-                .filter(o => o.paymentMethod === 'CASH' && ['PAID', 'FULFILLED', 'PREORDER_PAID'].includes(o.status))
+                .filter(o => (o.date || o.createdDate) === today && o.paymentMethod === 'CASH' && ['PAID', 'FULFILLED', 'PREORDER_PAID'].includes(o.status))
                 .reduce((s, o) => s + o.total, 0);
             const physical = parseFloat(document.getElementById('eod-physical-cash').value) || 0;
             const variance = physical - expectedCash;
@@ -2322,9 +2000,7 @@ document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('cart-total').textContent = formatRp(Math.max(0, subtotal + packagingFee - discount));
         }
 
-        function renderPOSCart() {
-            renderPOSCartV2();
-        }
+        function renderPOSCart() { renderPOSCartV2(); }
 
         function renderPOSOrdersTable() {
             document.getElementById('pos-orders-table').innerHTML = stateV2.orders.slice(0, 12).map(o => `
@@ -2343,12 +2019,23 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         function renderDashboardV2() {
-            const recognized = stateV2.orders.filter(o => ['PAID', 'FULFILLED'].includes(o.status));
-            const deposits = stateV2.orders.filter(o => o.status === 'PREORDER_PAID');
+            const startEl = document.getElementById('esb-start-date');
+            const endEl = document.getElementById('esb-end-date');
+            const today = getLocalDateKey();
+            const startDate = startEl?.value || today;
+            const endDate = endEl?.value || today;
+            const inRange = d => {
+                const key = String(d || '').slice(0, 10);
+                return key >= startDate && key <= endDate;
+            };
+
+            const ordersInRange = stateV2.orders.filter(o => inRange(o.date || o.createdDate || o.createdAt));
+            const recognized = ordersInRange.filter(o => ['PAID', 'FULFILLED'].includes(o.status));
+            const deposits = ordersInRange.filter(o => o.status === 'PREORDER_PAID');
             const rev = recognized.reduce((s, o) => s + o.total, 0);
             const dep = deposits.reduce((s, o) => s + o.total, 0);
             const cogs = recognized.reduce((s, o) => s + o.cogsSnapshot, 0);
-            const waste = stateV2.wastes.reduce((s, w) => s + w.lossValue, 0);
+            const waste = stateV2.wastes.filter(w => inRange(w.date || w.timestamp)).reduce((s, w) => s + w.lossValue, 0);
             const stockVal = stateV2.ingredients.reduce((s, i) => s + i.stock * i.unitCost, 0);
 
             document.getElementById('kpi-revenue').textContent = formatRp(rev);
@@ -2363,13 +2050,12 @@ document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('kpi-waste').textContent = formatRp(waste);
             document.getElementById('kpi-stock').textContent = formatRp(stockVal);
 
-            // Pareto
             const menuMap = {};
             recognized.forEach(o => {
                 o.items.forEach(it => {
                     if (!menuMap[it.name]) menuMap[it.name] = { qty: 0, rev: 0 };
                     menuMap[it.name].qty += it.qty;
-                    menuMap[it.name].rev += it.price * it.qty;
+                    menuMap[it.name].rev += it.subtotal ?? (it.price * it.qty);
                 });
             });
             const paretoRows = Object.entries(menuMap).sort((a, b) => b[1].rev - a[1].rev);
@@ -2387,11 +2073,10 @@ document.addEventListener('DOMContentLoaded', () => {
                         </div>
                     </div>
                 `;
-            }).join('') || '<div class="text-xs text-[#7D665E]">Belum ada transaksi penjualan yang diakui.</div>';
+            }).join('') || '<div class="text-xs text-[#7D665E]">Belum ada transaksi penjualan pada rentang tanggal ini.</div>';
 
-            // Rekap per Metode Pembayaran
             const payMap = { CASH: 0, QRIS: 0, TRANSFER: 0, EWALLET: 0, EDC: 0 };
-            stateV2.orders.filter(o => ['PAID', 'FULFILLED', 'PREORDER_PAID'].includes(o.status)).forEach(o => {
+            ordersInRange.filter(o => ['PAID', 'FULFILLED', 'PREORDER_PAID'].includes(o.status)).forEach(o => {
                 payMap[o.paymentMethod] = (payMap[o.paymentMethod] || 0) + o.total;
             });
             document.getElementById('payment-summary').innerHTML = Object.entries(payMap).map(([m, val]) => `
@@ -2401,7 +2086,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 </div>
             `).join('');
 
-            // Peringatan Stok Menipis
             const lowStock = stateV2.ingredients.filter(i => i.stock <= i.minStock);
             document.getElementById('dash-low-stock').innerHTML = lowStock.map(i => `
                 <tr>
@@ -2411,7 +2095,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 </tr>
             `).join('') || '<tr><td class="p-3 text-[#7D665E]">Semua stok bahan baku dalam batas aman.</td></tr>';
 
-            // Variance Alert (Stock Opname)
             document.getElementById('dash-variance').innerHTML = stateV2.opnameLogs.slice(0, 6).map(l => {
                 const ing = stateV2.ingredients.find(i => i.id === l.ingredientId);
                 return `
@@ -2470,7 +2153,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (ing.stock < qty) return showToast(`Stok ${ing.name} tidak mencukupi untuk dicatat waste!`, 'error');
             const lossValue = Math.round(qty * ing.unitCost);
             ing.stock = Math.round((ing.stock - qty) * 100) / 100;
-            stateV2.wastes.unshift({ id: 'WST-' + Date.now().toString().slice(-4), timestamp: new Date().toLocaleString('id-ID'), ingredientId: ingId, qty, lossValue, reason });
+            stateV2.wastes.unshift({ id: 'WST-' + Date.now().toString().slice(-4), date: getLocalDateKey(), timestamp: new Date().toLocaleString('id-ID'), ingredientId: ingId, qty, lossValue, reason });
             addAudit('WASTE', `${ing.name} -${qty} ${ing.unit} (${formatRp(lossValue)})`);
             saveV2();
             e.target.reset();
@@ -2551,7 +2234,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 return `<tr><td class="p-3 font-bold">${i.name}</td><td class="p-3 text-right">${formatNum(i.stock)} ${i.unit}</td><td class="p-3 text-right"><input id="opname-phys-${i.id}" type="number" step="any" value="${i.stock}" class="w-24 px-2 py-1 rounded border text-right font-bold"></td><td class="p-3 text-center">${conf ? '<span class="px-2 py-0.5 rounded bg-amber-200 text-amber-900 font-bold text-[10px]">KONFLIK</span>' : '-'}</td></tr>`;
             }).join('');
 
-            const expCash = stateV2.orders.filter(o => o.paymentMethod === 'CASH' && ['PAID', 'FULFILLED', 'PREORDER_PAID'].includes(o.status)).reduce((s, o) => s + o.total, 0);
+            const today = getLocalDateKey();
+            const expCash = stateV2.orders.filter(o => (o.date || o.createdDate) === today && o.paymentMethod === 'CASH' && ['PAID', 'FULFILLED', 'PREORDER_PAID'].includes(o.status)).reduce((s, o) => s + o.total, 0);
             document.getElementById('eod-expected-cash').textContent = formatRp(expCash);
             document.getElementById('audit-log-tbody').innerHTML = stateV2.auditLogs.slice(0, 20).map(a => `<tr><td class="p-2.5 text-[#7D665E]">${a.time}</td><td class="p-2.5 font-bold">${a.role}</td><td class="p-2.5 font-mono text-[#B80F0A]">${a.action}</td><td class="p-2.5">${a.detail}</td></tr>`).join('');
         }
@@ -2570,7 +2254,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             document.getElementById('sync-queue-count').textContent = `${stateV2.syncQueue.length} antre`;
 
-            const today = new Date().toISOString().slice(0, 10);
+            const today = getLocalDateKey();
             const pill = document.getElementById('eod-status-pill');
             pill.textContent = stateV2.eodClosedDate === today ? 'Hari: CLOSED (EOD)' : 'Hari: OPEN';
             pill.className = `px-2.5 py-0.5 rounded-full text-[11px] font-bold ${stateV2.eodClosedDate === today ? 'bg-rose-100 text-[#B80F0A]' : 'bg-emerald-100 text-emerald-800'}`;
@@ -2585,6 +2269,7 @@ document.addEventListener('DOMContentLoaded', () => {
             renderPOSOrdersTable();
             renderDashboardV2();
             renderBackOfficeModules();
+            renderEsbLiveView();
             updateCloudBadge();
             lucide.createIcons();
         }
@@ -2600,409 +2285,255 @@ document.addEventListener('DOMContentLoaded', () => {
             showToast('Data Sejoli ERP & POS v2 direset!');
         };
 
-        window.addEventListener('DOMContentLoaded', () => {
-            renderBrandLogos();
-            const now = new Date();
-            document.getElementById('current-date-display').textContent = now.toLocaleDateString('id-ID', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-            document.getElementById('pos-fulfillment-date').value = now.toISOString().slice(0, 10);
-            switchTab(stateV2.role === 'BACKOFFICE' ? 'dashboard' : 'pos');
-            renderAllV2();
-            if (getCloudUrl() && !stateV2.isOffline) {
-                fetch(getCloudUrl())
-                    .then(r => r.json())
-                    .then(data => {
-                        if (data && Array.isArray(data.ingredients) && Array.isArray(data.menus)) {
-                            stateV2 = { ...JSON.parse(JSON.stringify(DEFAULT_V2)), ...data };
-                            localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(stateV2));
-                            renderAllV2();
-                        }
-                    })
-                    .catch(() => {});
+        /* MULAI: ESB LIVE VIEW JS */
+        function getLocalDateKey(dateObj = new Date()) {
+            const y = dateObj.getFullYear();
+            const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+            const d = String(dateObj.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function getLocalTimeKey(dateObj = new Date()) {
+            const hh = String(dateObj.getHours()).padStart(2, '0');
+            const mm = String(dateObj.getMinutes()).padStart(2, '0');
+            return `${hh}:${mm}`;
+        }
+
+        function normalizeCategoryBucket(rawCat) {
+            const c = String(rawCat || '').trim().toLowerCase();
+            if (
+                c.includes('food') || c.includes('makanan') || c.includes('rice') ||
+                c.includes('bowl') || c.includes('pasta') || c.includes('meal') ||
+                c.includes('makanan berat')
+            ) return 'Food';
+            if (
+                c.includes('drink') || c.includes('minuman') || c.includes('coffee') ||
+                c.includes('kopi') || c.includes('tea') || c.includes('latte')
+            ) return 'Drink';
+            if (
+                c.includes('snack') || c.includes('bakery') || c.includes('roti') ||
+                c.includes('toast') || c.includes('kue') || c.includes('pastry') ||
+                c.includes('dessert')
+            ) return 'Snack';
+            return 'Others';
+        }
+
+        function buildNormalizedItems(cartOrItems = [], menuMaster = [], fallbackCat = 'Others', fallbackTotal = 0) {
+            const menuMap = new Map();
+            if (Array.isArray(menuMaster)) {
+                menuMaster.forEach(m => {
+                    const key = String(m?.id || m?.sku || m?.name || m?.nama || '').trim().toLowerCase();
+                    if (key) menuMap.set(key, m);
+                });
             }
-        });
-/* MULAI: ESB LIVE VIEW JS */
-function getLocalDateKey(dateObj = new Date()) {
-  const y = dateObj.getFullYear();
-  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
-  const d = String(dateObj.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
 
-function getLocalTimeKey(dateObj = new Date()) {
-  const hh = String(dateObj.getHours()).padStart(2, '0');
-  const mm = String(dateObj.getMinutes()).padStart(2, '0');
-  return `${hh}:${mm}`;
-}
+            const list = Array.isArray(cartOrItems) && cartOrItems.length
+                ? cartOrItems
+                : [{ name: 'Item', category: fallbackCat, qty: 1, price: fallbackTotal, subtotal: fallbackTotal }];
 
-function normalizeCategoryBucket(rawCat) {
-  const c = String(rawCat || '').trim().toLowerCase();
-  if (
-    c.includes('food') || c.includes('makanan') || c.includes('rice') ||
-    c.includes('bowl') || c.includes('pasta') || c.includes('meal')
-  ) return 'Food';
-  if (
-    c.includes('drink') || c.includes('minuman') || c.includes('coffee') ||
-    c.includes('kopi') || c.includes('tea') || c.includes('latte')
-  ) return 'Drink';
-  if (
-    c.includes('snack') || c.includes('bakery') || c.includes('roti') ||
-    c.includes('toast') || c.includes('kue') || c.includes('pastry')
-  ) return 'Snack';
-  return 'Others';
-}
+            return list.map(it => {
+                const lookupKey = String(it?.menuId || it?.id || it?.sku || it?.name || it?.nama || '').trim().toLowerCase();
+                const master = menuMap.get(lookupKey) || {};
+                const qty = Math.max(0, Number(it?.qty ?? it?.quantity ?? 1) || 0);
+                const price = Math.max(0, Number(it?.price ?? it?.harga ?? master?.price ?? master?.harga ?? 0) || 0);
+                const rawCat = it?.category ?? it?.kategori ?? master?.category ?? master?.kategori ?? fallbackCat ?? 'Others';
+                const category = normalizeCategoryBucket(rawCat);
+                const subtotal = Number(it?.subtotal ?? it?.subTotal ?? (qty * price)) || 0;
 
-function buildNormalizedItems(cartOrItems = [], menuMaster = [], fallbackCat = 'Others', fallbackTotal = 0) {
-  const menuMap = new Map();
-  if (Array.isArray(menuMaster)) {
-    menuMaster.forEach(m => {
-      const key = String(m?.id || m?.sku || m?.name || m?.nama || '').trim().toLowerCase();
-      if (key) menuMap.set(key, m);
-    });
-  }
+                return {
+                    ...it,
+                    name: it?.name || it?.nama || master?.name || master?.nama || 'Item',
+                    category,
+                    qty,
+                    price,
+                    subtotal
+                };
+            });
+        }
 
-  const list = Array.isArray(cartOrItems) && cartOrItems.length
-    ? cartOrItems
-    : [{ name: 'Item', category: fallbackCat, qty: 1, price: fallbackTotal, subtotal: fallbackTotal }];
+        function buildSejoliCheckoutPayload({
+            cartItems = [],
+            menuMaster = [],
+            subtotal = 0,
+            packagingFee = 0,
+            discount = 0,
+            tax = 0,
+            pax = 1,
+            status = 'PAID',
+            extra = {}
+        } = {}) {
+            const now = new Date();
+            const items = buildNormalizedItems(cartItems, menuMaster, extra.category || 'Others', subtotal);
+            const itemsSubtotal = items.reduce((s, it) => s + Number(it.subtotal || 0), 0);
+            const grossTotal = Number(extra.grossTotal ?? (itemsSubtotal + Number(packagingFee || 0))) || 0;
+            const netTotal = Number(extra.netTotal ?? Math.max(0, grossTotal - Number(discount || 0) + Number(tax || 0))) || 0;
 
-  return list.map(it => {
-    const lookupKey = String(it?.menuId || it?.id || it?.sku || it?.name || it?.nama || '').trim().toLowerCase();
-    const master = menuMap.get(lookupKey) || {};
-    const qty = Math.max(0, Number(it?.qty ?? it?.quantity ?? 1) || 0);
-    const price = Math.max(0, Number(it?.price ?? it?.harga ?? master?.price ?? master?.harga ?? 0) || 0);
-    const rawCat = it?.category ?? it?.kategori ?? master?.category ?? master?.kategori ?? fallbackCat ?? 'Others';
-    const category = normalizeCategoryBucket(rawCat);
-    const subtotal = Number(it?.subtotal ?? it?.subTotal ?? (qty * price)) || 0;
+            return {
+                ...extra,
+                date: extra.date || getLocalDateKey(now),
+                time: extra.time || getLocalTimeKey(now),
+                createdAt: extra.createdAt || now.toISOString(),
+                items,
+                grossTotal,
+                netTotal,
+                total: Number(extra.total ?? netTotal) || 0,
+                pax: Math.max(1, Number(pax || 1) || 1),
+                status
+            };
+        }
 
-    return {
-      ...it,
-      name: it?.name || it?.nama || master?.name || master?.nama || 'Item',
-      category,
-      qty,
-      price,
-      subtotal
-    };
-  });
-}
+        function normalizeTransactionRecord(tx = {}, menuMaster = []) {
+            const rawDtSource = tx.createdAt || tx.timestamp || tx.datetime || tx.date || tx.createdDate || tx.tanggal || '';
+            let dt = rawDtSource ? new Date(rawDtSource) : new Date();
+            if (Number.isNaN(dt.getTime())) dt = new Date();
 
-function buildSejoliCheckoutPayload({
-  cartItems = [],
-  menuMaster = [],
-  subtotal = 0,
-  packagingFee = 0,
-  discount = 0,
-  tax = 0,
-  pax = 1,
-  status = 'PAID',
-  extra = {}
-} = {}) {
-  const now = new Date();
-  const items = buildNormalizedItems(cartItems, menuMaster, extra.category || 'Others', subtotal);
-  const itemsSubtotal = items.reduce((s, it) => s + Number(it.subtotal || 0), 0);
-  const grossTotal = Number(extra.grossTotal ?? (itemsSubtotal + Number(packagingFee || 0))) || 0;
-  const netTotal = Number(extra.netTotal ?? Math.max(0, grossTotal - Number(discount || 0) + Number(tax || 0))) || 0;
+            const rawDate = tx.date || tx.createdDate || tx.tanggal || '';
+            const date = (typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(rawDate))
+                ? rawDate.slice(0, 10)
+                : getLocalDateKey(dt);
 
-  return {
-    ...extra,
-    date: getLocalDateKey(now),
-    time: getLocalTimeKey(now),
-    createdAt: now.toISOString(),
-    items,
-    grossTotal,
-    netTotal,
-    total: Number(extra.total ?? netTotal) || 0,
-    pax: Math.max(1, Number(pax || 1) || 1),
-    status
-  };
-}
+            const timeMatch = String(tx.time || tx.jam || '').match(/(\d{1,2}:\d{2})/);
+            const time = timeMatch ? timeMatch[1].padStart(5, '0') : getLocalTimeKey(dt);
 
-function normalizeTransactionRecord(tx = {}, menuMaster = []) {
-  const rawDtSource = tx.createdAt || tx.timestamp || tx.datetime || tx.date || tx.tanggal || '';
-  let dt = rawDtSource ? new Date(rawDtSource) : new Date();
-  if (Number.isNaN(dt.getTime())) dt = new Date();
+            const sourceItems = Array.isArray(tx.items) && tx.items.length
+                ? tx.items
+                : Array.isArray(tx.cart) && tx.cart.length
+                    ? tx.cart
+                    : [];
 
-  const date = (typeof tx.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(tx.date))
-    ? tx.date
-    : (typeof tx.tanggal === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(tx.tanggal))
-      ? tx.tanggal
-      : getLocalDateKey(dt);
+            const items = buildNormalizedItems(
+                sourceItems,
+                menuMaster,
+                tx.category || tx.kategori || 'Others',
+                tx.total ?? tx.netTotal ?? 0
+            );
 
-  const timeMatch = String(tx.time || tx.jam || '').match(/(\d{1,2}:\d{2})/);
-  const time = timeMatch ? timeMatch[1].padStart(5, '0') : getLocalTimeKey(dt);
+            const computedSubtotal = items.reduce((s, it) => s + Number(it.subtotal || 0), 0);
+            const grossTotal = Number(tx.grossTotal ?? tx.gross_sales ?? (computedSubtotal || tx.total || 0)) || 0;
+            const netTotal = Number(tx.netTotal ?? tx.net_sales ?? (computedSubtotal || tx.total || 0)) || 0;
 
-  const sourceItems = Array.isArray(tx.items) && tx.items.length
-    ? tx.items
-    : Array.isArray(tx.cart) && tx.cart.length
-      ? tx.cart
-      : [];
+            return {
+                ...tx,
+                date,
+                time,
+                items,
+                grossTotal,
+                netTotal,
+                total: Number(tx.total ?? netTotal) || 0,
+                pax: Math.max(1, Number(tx.pax || tx.guests || 1) || 1)
+            };
+        }
 
-  const items = buildNormalizedItems(
-    sourceItems,
-    menuMaster,
-    tx.category || tx.kategori || 'Others',
-    tx.total ?? tx.netTotal ?? 0
-  );
+        function normalizeHourKey(tx) {
+            const t = String(tx?.time || '');
+            const m = t.match(/^(\d{1,2}):\d{2}/);
+            if (m) return `${String(m[1]).padStart(2, '0')}:00`;
+            const dt = new Date(tx?.createdAt || tx?.timestamp || `${tx?.date || getLocalDateKey()}T00:00:00`);
+            return Number.isNaN(dt.getTime()) ? '00:00' : `${String(dt.getHours()).padStart(2, '0')}:00`;
+        }
 
-  const computedSubtotal = items.reduce((s, it) => s + Number(it.subtotal || 0), 0);
-  const grossTotal = Number(tx.grossTotal ?? tx.gross_sales ?? (computedSubtotal || tx.total || 0)) || 0;
-  const netTotal = Number(tx.netTotal ?? tx.net_sales ?? (computedSubtotal || tx.total || 0)) || 0;
+        function formatIdr(n) {
+            return 'Rp ' + Number(n || 0).toLocaleString('id-ID');
+        }
 
-  return {
-    ...tx,
-    date,
-    time,
-    items,
-    grossTotal,
-    netTotal,
-    total: Number(tx.total ?? netTotal) || 0,
-    pax: Math.max(1, Number(tx.pax || tx.guests || 1) || 1)
-  };
-}
+        function getSejoliState() {
+            if (typeof stateV2 !== 'undefined' && stateV2) return stateV2;
+            if (window.appState) return window.appState;
+            return {};
+        }
 
-function normalizeHourKey(tx) {
-  const t = String(tx?.time || '');
-  const m = t.match(/^(\d{1,2}):\d{2}/);
-  if (m) return `${String(m[1]).padStart(2, '0')}:00`;
-  const dt = new Date(tx?.createdAt || tx?.timestamp || `${tx?.date || getLocalDateKey()}T00:00:00`);
-  return Number.isNaN(dt.getTime()) ? '00:00' : `${String(dt.getHours()).padStart(2, '0')}:00`;
-}
+        function resetEsbToToday() {
+            const today = getLocalDateKey();
+            const startEl = document.getElementById('esb-start-date');
+            const endEl = document.getElementById('esb-end-date');
+            if (startEl) startEl.value = today;
+            if (endEl) endEl.value = today;
+            renderEsbLiveView();
+            renderDashboardV2();
+        }
 
-function formatIdr(n) {
-  return 'Rp ' + Number(n || 0).toLocaleString('id-ID');
-}
+        function drawDonutFallback(canvas, labels, values, colors) {
+            if (!canvas || !canvas.parentElement) return;
+            const parent = canvas.parentElement;
+            let host = parent.querySelector('[data-esb-donut-svg="1"]');
+            if (!host) {
+                host = document.createElement('div');
+                host.setAttribute('data-esb-donut-svg', '1');
+                host.className = 'flex items-center justify-center';
+                canvas.style.display = 'none';
+                parent.appendChild(host);
+            }
 
-function getSejoliState() {
-  if (window.appState) return window.appState;
-  if (typeof stateV2 !== 'undefined' && stateV2) return stateV2;
-  if (typeof state !== 'undefined' && state) return state;
-  if (typeof db !== 'undefined' && db) return db;
-  return {};
-}
+            const nums = (values || []).map(v => Math.max(0, Number(v || 0)));
+            const total = nums.reduce((a, b) => a + b, 0);
+            const size = 210;
+            const r = 72;
+            const circ = 2 * Math.PI * r;
+            let offset = 0;
 
-function resetEsbToToday() {
-  const today = getLocalDateKey();
-  const startEl = document.getElementById('esb-start-date');
-  const endEl = document.getElementById('esb-end-date');
-  if (startEl) startEl.value = today;
-  if (endEl) endEl.value = today;
-  renderEsbLiveView();
-}
+            const slices = total === 0
+                ? `<circle cx="105" cy="105" r="${r}" fill="none" stroke="#e2e8f0" stroke-width="34"/>`
+                : nums.map((num, i) => {
+                    if (num <= 0) return '';
+                    const len = (num / total) * circ;
+                    const el = `<circle cx="105" cy="105" r="${r}" fill="none" stroke="${colors[i % colors.length]}" stroke-width="34" stroke-dasharray="${len} ${circ}" stroke-dashoffset="${-offset}" transform="rotate(-90 105 105)"/>`;
+                    offset += len;
+                    return el;
+                }).join('');
 
-function drawDonutFallback(canvas, labels, values, colors) {
-  if (!canvas || !canvas.parentElement) return;
-  const parent = canvas.parentElement;
-  let host = parent.querySelector('[data-esb-donut-svg="1"]');
-  if (!host) {
-    host = document.createElement('div');
-    host.setAttribute('data-esb-donut-svg', '1');
-    host.className = 'flex items-center justify-center';
-    canvas.style.display = 'none';
-    parent.appendChild(host);
-  }
+            host.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 210 210" aria-label="${(labels || []).join(', ')}">${slices}</svg>`;
+        }
 
-  const nums = (values || []).map(v => Math.max(0, Number(v || 0)));
-  const total = nums.reduce((a, b) => a + b, 0);
-  const size = 210;
-  const r = 72;
-  const circ = 2 * Math.PI * r;
-  let offset = 0;
+        function renderCompositionTable(tbodyId, rows, colors, total, extraLabel = 'Total') {
+            const tbody = document.getElementById(tbodyId);
+            if (!tbody) return;
 
-  const slices = total === 0
-    ? `<circle cx="105" cy="105" r="${r}" fill="none" stroke="#e2e8f0" stroke-width="34"/>`
-    : nums.map((num, i) => {
-        if (num <= 0) return '';
-        const len = (num / total) * circ;
-        const el = `<circle cx="105" cy="105" r="${r}" fill="none" stroke="${colors[i % colors.length]}" stroke-width="34" stroke-dasharray="${len} ${circ}" stroke-dashoffset="${-offset}" transform="rotate(-90 105 105)"/>`;
-        offset += len;
-        return el;
-      }).join('');
+            if (!rows.length || total === 0) {
+                tbody.innerHTML = `<tr><td colspan="3" class="py-3 text-center text-slate-400">Belum ada data pada rentang tanggal ini</td></tr>`;
+                return;
+            }
 
-  host.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 210 210" aria-label="${(labels || []).join(', ')}">${slices}</svg>`;
-}
+            tbody.innerHTML = rows.map((row, idx) => {
+                const label = row[0];
+                const val = Number(row[1] || 0);
+                const meta = row[2] || '';
+                const pct = ((val / total) * 100).toFixed(2).replace('.', ',');
+                const color = colors[idx % colors.length];
+                return `
+                    <tr>
+                        <td class="py-1.5 flex items-center gap-2">
+                            <span class="inline-block w-3 h-3 rounded-xs" style="background:${color}"></span>
+                            <span>${label}${meta ? ` <span class="text-slate-400">(${meta})</span>` : ''}</span>
+                        </td>
+                        <td class="py-1.5 text-right font-medium">${formatIdr(val)}</td>
+                        <td class="py-1.5 text-right text-slate-600">${pct} %</td>
+                    </tr>
+                `;
+            }).join('') + `
+                <tr class="font-semibold border-t">
+                    <td class="py-1.5">${extraLabel}</td>
+                    <td class="py-1.5 text-right">${formatIdr(total)}</td>
+                    <td class="py-1.5 text-right">100,00 %</td>
+                </tr>
+            `;
+        }
 
-function renderCompositionTable(tbodyId, rows, colors, total, extraLabel = 'Total') {
-  const tbody = document.getElementById(tbodyId);
-  if (!tbody) return;
+        function renderEsbSalesComposition(activeTx) {
+            const hourPalette = ['#1f1629', '#b89f8d', '#b8370b', '#2f8f6b', '#2563eb', '#d97706'];
+            const catPalette = ['#3d8f6b', '#0284c7', '#7c3aed', '#475569'];
 
-  if (!rows.length || total === 0) {
-    tbody.innerHTML = `<tr><td colspan="3" class="py-3 text-center text-slate-400">Belum ada data pada rentang tanggal ini</td></tr>`;
-    return;
-  }
+            const hourTotals = {};
+            const hourPax = {};
+            const catTotals = { Food: 0, Drink: 0, Snack: 0, Others: 0 };
+            const catQty = { Food: 0, Drink: 0, Snack: 0, Others: 0 };
 
-  tbody.innerHTML = rows.map((row, idx) => {
-    const label = row[0];
-    const val = Number(row[1] || 0);
-    const meta = row[2] || '';
-    const pct = ((val / total) * 100).toFixed(2).replace('.', ',');
-    const color = colors[idx % colors.length];
-    return `
-      <tr>
-        <td class="py-1.5 flex items-center gap-2">
-          <span class="inline-block w-3 h-3 rounded-xs" style="background:${color}"></span>
-          <span>${label}${meta ? ` <span class="text-slate-400">(${meta})</span>` : ''}</span>
-        </td>
-        <td class="py-1.5 text-right font-medium">${formatIdr(val)}</td>
-        <td class="py-1.5 text-right text-slate-600">${pct} %</td>
-      </tr>
-    `;
-  }).join('') + `
-    <tr class="font-semibold border-t">
-      <td class="py-1.5">${extraLabel}</td>
-      <td class="py-1.5 text-right">${formatIdr(total)}</td>
-      <td class="py-1.5 text-right">100,00 %</td>
-    </tr>
-  `;
-}
+            (activeTx || []).forEach(tx => {
+                const hr = normalizeHourKey(tx);
+                const txSubtotal = Array.isArray(tx.items) && tx.items.length
+                    ? tx.items.reduce((s, it) => s + Number(it.subtotal ?? (Number(it.qty || 1) * Number(it.price || 0))), 0)
+                    : Number(tx.netTotal ?? tx.total ?? 0);
 
-function renderEsbSalesComposition(activeTx) {
-  const hourPalette = ['#1f1629', '#b89f8d', '#b8370b', '#2f8f6b', '#2563eb', '#d97706'];
-  const catPalette = ['#3d8f6b', '#0284c7', '#7c3aed', '#475569'];
+                hourTotals[hr] = (hourTotals[hr] || 0) + txSubtotal;
+                hourPax[hr] = (hourPax[hr] || 0) + Number(tx.pax || 1);
 
-  const hourTotals = {};
-  const hourPax = {};
-  const catTotals = { Food: 0, Drink: 0, Snack: 0, Others: 0 };
-  const catQty = { Food: 0, Drink: 0, Snack: 0, Others: 0 };
-
-  (activeTx || []).forEach(tx => {
-    const hr = normalizeHourKey(tx);
-    const txSubtotal = Array.isArray(tx.items) && tx.items.length
-      ? tx.items.reduce((s, it) => s + Number(it.subtotal ?? (Number(it.qty || 1) * Number(it.price || 0))), 0)
-      : Number(tx.netTotal ?? tx.total ?? 0);
-
-    hourTotals[hr] = (hourTotals[hr] || 0) + txSubtotal;
-    hourPax[hr] = (hourPax[hr] || 0) + Number(tx.pax || 1);
-
-    (tx.items || []).forEach(it => {
-      const bucket = normalizeCategoryBucket(it.category || it.kategori);
-      const qty = Number(it.qty || 1);
-      const subtotal = Number(it.subtotal ?? (qty * Number(it.price || 0)));
-      catTotals[bucket] += subtotal;
-      catQty[bucket] += qty;
-    });
-  });
-
-  const hourRows = Object.keys(hourTotals)
-    .sort((a, b) => a.localeCompare(b))
-    .map(hr => [hr, hourTotals[hr], `${hourPax[hr] || 0} pax`]);
-  const hourTotal = hourRows.reduce((s, r) => s + r[1], 0);
-
-  const catRows = ['Food', 'Drink', 'Snack', 'Others']
-    .map(cat => [cat, catTotals[cat], `${catQty[cat] || 0} qty`]);
-  const catTotal = catRows.reduce((s, r) => s + r[1], 0);
-
-  renderCompositionTable('esb-time-tbody', hourRows, hourPalette, hourTotal, 'Total (Sales Time)');
-  renderCompositionTable('esb-cat-tbody', catRows, catPalette, catTotal, 'Total (Category)');
-
-  const timeCanvas = document.getElementById('esb-time-donut');
-  const catCanvas = document.getElementById('esb-cat-donut');
-  if (timeCanvas) drawDonutFallback(timeCanvas, hourRows.map(r => r[0]), hourRows.map(r => r[1]), hourPalette);
-  if (catCanvas) drawDonutFallback(catCanvas, catRows.map(r => r[0]), catRows.map(r => r[1]), catPalette);
-}
-
-function renderEsbLiveView() {
-  const today = getLocalDateKey();
-  const startEl = document.getElementById('esb-start-date');
-  const endEl = document.getElementById('esb-end-date');
-
-  if (startEl && !startEl.value) startEl.value = today;
-  if (endEl && !endEl.value) endEl.value = today;
-
-  const startDate = startEl ? startEl.value : today;
-  const endDate = endEl ? endEl.value : today;
-
-  const labelEl = document.getElementById('esb-date-label');
-  if (labelEl) {
-    const fmt = d => d ? d.split('-').reverse().join('-') : '-';
-    labelEl.textContent = startDate === endDate ? fmt(startDate) : `${fmt(startDate)} s.d. ${fmt(endDate)}`;
-  }
-
-  const st = getSejoliState();
-  const menuMaster = Array.isArray(st.menus) ? st.menus : Array.isArray(st.products) ? st.products : [];
-  const rawTx = Array.isArray(st.transactions)
-    ? st.transactions
-    : Array.isArray(st.sales)
-      ? st.sales
-      : [];
-
-  const allTx = rawTx.map(tx => normalizeTransactionRecord(tx, menuMaster));
-  const inRange = item => item.date >= startDate && item.date <= endDate;
-
-  const filteredTx = allTx.filter(inRange);
-  const isVoid = t => ['VOID', 'VOID_APPROVED', 'CANCELLED', 'BATAL'].includes(String(t.status || '').toUpperCase());
-  const activeTx = filteredTx.filter(t => !isVoid(t));
-  const voidTx = filteredTx.filter(isVoid);
-
-  const netSales = activeTx.reduce((s, t) => s + Number(t.netTotal ?? t.total ?? 0), 0);
-  const grossSales = filteredTx.reduce((s, t) => s + Number(t.grossTotal ?? t.total ?? 0), 0);
-  const cancelledSales = voidTx.reduce((s, t) => s + Number(t.total ?? t.netTotal ?? 0), 0);
-  const paxTotal = activeTx.reduce((s, t) => s + Number(t.pax || 1), 0);
-  const billCount = activeTx.length;
-
-  const pendingArr = (Array.isArray(st.pendingPreorders) ? st.pendingPreorders : [])
-    .map(x => normalizeTransactionRecord(x, menuMaster)).filter(inRange);
-  const removedArr = (Array.isArray(st.removedItems) ? st.removedItems : [])
-    .map(x => normalizeTransactionRecord(x, menuMaster)).filter(inRange);
-  const nonSalesArr = (Array.isArray(st.nonSalesTransactions) ? st.nonSalesTransactions : [])
-    .map(x => normalizeTransactionRecord(x, menuMaster)).filter(inRange);
-
-  const pendingNetSales = pendingArr.reduce((s, x) => s + Number(x.netTotal ?? x.total ?? 0), 0);
-  const removedItemTotal = removedArr.reduce((s, x) => s + Number(x.grossTotal ?? x.total ?? 0), 0);
-  const nonSalesCount = nonSalesArr.length;
-
-  const avgPerPax = paxTotal > 0 ? Math.round(netSales / paxTotal) : 0;
-  const avgPerBill = billCount > 0 ? Math.round(netSales / billCount) : 0;
-
-  const cards = [
-    { label: 'NET SALES', val: formatIdr(netSales), color: 'bg-teal-600', icon: 'banknote' },
-    { label: 'GROSS SALES', val: formatIdr(grossSales), color: 'bg-teal-600', icon: 'banknote' },
-    { label: 'PENDING NET SALES', val: formatIdr(pendingNetSales), color: 'bg-emerald-600', icon: 'hourglass' },
-    { label: 'REMOVED / DELETED ITEM', val: formatIdr(removedItemTotal), color: 'bg-orange-500', icon: 'ban' },
-    { label: 'NON SALES TRANSACTION', val: String(nonSalesCount), color: 'bg-orange-500', icon: 'gift' },
-    { label: 'CANCELLED OR VOID SALES', val: formatIdr(cancelledSales), color: 'bg-orange-500', icon: 'ban' },
-    { label: 'PAX TOTAL', val: String(paxTotal), color: 'bg-blue-700', icon: 'users' },
-    { label: 'AVERAGE NET SALES PER PAX', val: formatIdr(avgPerPax), color: 'bg-blue-700', icon: 'banknote' },
-    { label: 'NUMBER OF BILL', val: String(billCount), color: 'bg-amber-500', icon: 'file-text' },
-    { label: 'AVERAGE NET SALES PER BILL', val: formatIdr(avgPerBill), color: 'bg-amber-500', icon: 'banknote' }
-  ];
-
-  const grid = document.getElementById('esb-kpi-grid');
-  if (grid) {
-    grid.innerHTML = cards.map(c => `
-      <div class="flex items-center bg-slate-50 border border-slate-200 rounded-md overflow-hidden">
-        <div class="w-20 self-stretch ${c.color} text-white flex items-center justify-center shrink-0">
-          <i data-lucide="${c.icon}" class="w-8 h-8"></i>
-        </div>
-        <div class="flex-1 px-4 py-3 flex items-center justify-between gap-2">
-          <div>
-            <div class="text-[11px] font-semibold tracking-wide text-slate-600 uppercase">${c.label}</div>
-            <div class="text-2xl font-bold text-teal-700 mt-0.5">${c.val}</div>
-          </div>
-        </div>
-      </div>
-    `).join('');
-  }
-
-  renderEsbSalesComposition(activeTx, startDate, endDate);
-
-  if (window.lucide && typeof window.lucide.createIcons === 'function') {
-    window.lucide.createIcons();
-  }
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  const today = getLocalDateKey();
-  const startEl = document.getElementById('esb-start-date');
-  const endEl = document.getElementById('esb-end-date');
-  if (startEl) startEl.value = today;
-  if (endEl) endEl.value = today;
-  setTimeout(renderEsbLiveView, 250);
-});
-setInterval(() => {
-  if (document.getElementById('esb-time-tbody') && typeof renderEsbLiveView === 'function') {
-    renderEsbLiveView();
-  }
-}, 2000);
-/* SELESAI: ESB LIVE VIEW JS */
-    
-</script>
-</body>
-</html>
+                (tx.items || []).forEach(it => {
