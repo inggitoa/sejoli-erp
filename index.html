@@ -1021,16 +1021,6 @@ function normalizeTxDate(tx) {
   return Number.isNaN(dt.getTime()) ? '' : getLocalDateKey(dt);
 }
 
-function resetEsbToToday() {
-  const today = getLocalDateKey();
-  const startEl = document.getElementById('esb-start-date');
-  const endEl = document.getElementById('esb-end-date');
-  if (startEl) startEl.value = today;
-  if (endEl) endEl.value = today;
-  renderEsbLiveView();
-renderEsbSalesComposition(activeTx, startDate, endDate);
-}
-
 function formatIdr(n) {
   return 'Rp ' + Number(n || 0).toLocaleString('id-ID');
 }
@@ -1057,7 +1047,7 @@ function renderEsbLiveView() {
   if (labelEl) {
     const fmt = d => d ? d.split('-').reverse().join('-') : '-';
     labelEl.textContent = startDate === endDate ? fmt(startDate) : `${fmt(startDate)} s.d. ${fmt(endDate)}`;
-renderEsbSalesComposition(activeTx, startDate, endDate);  
+renderEsbSalesComposition(activeTx, startDate, endDate);
 }
 
 
