@@ -2980,325 +2980,687 @@ document.addEventListener('DOMContentLoaded', () => {
     
 </script>
 <script>
-/* MULAI: SEJOLI BOM EDITOR & TEMPLATE */
+<script>
+/* MULAI: SEJOLI BOM EDITOR SCM (USED / PURCHASED + AUTO LOOKUP) */
 (() => {
-  if (window.__sejoliBomEditorReady) return;
-  window.__sejoliBomEditorReady = true;
+  if (window.__sejoliBomScmReady) return;
+  window.__sejoliBomScmReady = true;
 
-  const BOM_STORAGE_KEY = 'sejoli_menu_bom_v1';
-  let activeMenuIndex = null;
-  let draftRows = [];
+  const BOM_MAP_KEY = 'sejoli_bom_scm_v2';
+  const CATALOG_KEY = 'sejoli_ingredient_catalog_v2';
+
+  const DEFAULT_CATALOG = [
+    { name: 'Daging sapi', unit: 'g', packQty: 1000, packUnit: 'g', packPrice: 152000 },
+    { name: 'Bumbu racik indofood gule', unit: 'pcs', packQty: 1, packUnit: 'pcs', packPrice: 2500 },
+    { name: 'Garam', unit: 'g', packQty: 1000, packUnit: 'g', packPrice: 87500 },
+    { name: 'Royco sapi', unit: 'g', packQty: 230, packUnit: 'g', packPrice: 12500 },
+    { name: 'Gula pasir', unit: 'g', packQty: 1000, packUnit: 'g', packPrice: 18500 },
+    { name: 'Air mentah', unit: 'ml', packQty: 10000, packUnit: 'ml', packPrice: 0 },
+    { name: 'Daun jeruk', unit: 'g', packQty: 1000, packUnit: 'g', packPrice: 50000 },
+    { name: 'Serai', unit: 'g', packQty: 1000, packUnit: 'g', packPrice: 12000 },
+    { name: 'Daun salam', unit: 'g', packQty: 1000, packUnit: 'g', packPrice: 15000 },
+    { name: 'Mecín', unit: 'g', packQty: 250, packUnit: 'g', packPrice: 15000 },
+    { name: 'Kecap manis', unit: 'ml', packQty: 8400, packUnit: 'ml', packPrice: 306000 }
+  ];
+
+  let activeIdx = null;
+  let draft = {
+    menuName: '',
+    price: 0,
+    yieldQty: 0,
+    portionWeight: 0,
+    portions: 1,
+    addCostRate: 0.1,
+    items: []
+  };
+
+  const norm = s => String(s || '').trim().toLowerCase();
+  const fmtRp = n => 'Rp ' + Math.round(Number(n || 0)).toLocaleString('id-ID');
 
   function getMenuStore() {
-    if (window.stateV2 && Array.isArray(window.stateV2.menus)) {
-      return { list: window.stateV2.menus, kind: 'v2' };
-    }
-    if (window.appState && Array.isArray(window.appState.menus)) {
-      return { list: window.appState.menus, kind: 'app' };
-    }
+    if (window.stateV2 && Array.isArray(window.stateV2.menus)) return { list: window.stateV2.menus, kind: 'v2' };
+    if (window.appState && Array.isArray(window.appState.menus)) return { list: window.appState.menus, kind: 'app' };
     return { list: [], kind: 'none' };
   }
 
-  function loadBomMap() {
-    try {
-      return JSON.parse(localStorage.getItem(BOM_STORAGE_KEY) || '{}') || {};
-    } catch (_) {
-      return {};
-    }
+  function loadJson(key, fallback) {
+    try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch (_) { return fallback; }
+  }
+  function saveJson(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (_) {}
   }
 
-  function saveBomMap(map) {
-    try {
-      localStorage.setItem(BOM_STORAGE_KEY, JSON.stringify(map));
-    } catch (_) {}
+  function getIngredientCatalog() {
+    const saved = loadJson(CATALOG_KEY, null);
+    const catalog = Array.isArray(saved) && saved.length ? saved : [...DEFAULT_CATALOG];
+
+    // Gabungkan juga riwayat bahan yang pernah disimpan di BOM menu lain
+    const bomMap = loadJson(BOM_MAP_KEY, {});
+    Object.values(bomMap).forEach(entry => {
+      (entry?.items || []).forEach(it => {
+        if (!it?.ingredient || Number(it.packPrice || 0) <= 0) return;
+        const exists = catalog.some(c => norm(c.name) === norm(it.ingredient));
+        if (!exists) {
+          catalog.push({
+            name: it.ingredient,
+            unit: it.unit || 'g',
+            packQty: Number(it.packQty || 1000) || 1000,
+            packUnit: it.packUnit || it.unit || 'g',
+            packPrice: Number(it.packPrice || 0)
+          });
+        }
+      });
+    });
+    return catalog;
   }
 
-  function formatRpLocal(n) {
-    return 'Rp ' + Math.round(Number(n || 0)).toLocaleString('id-ID');
+  function calcRowTotal(row) {
+    const usedQty = Number(row.usedQty || 0);
+    const packQty = Number(row.packQty || 0);
+    const packPrice = Number(row.packPrice || 0);
+    if (packQty <= 0 || packPrice <= 0) return 0;
+    return (usedQty / packQty) * packPrice;
   }
 
-  function ensureBomModal() {
-    if (document.getElementById('sejoli-bom-modal')) return;
-    const wrap = document.createElement('div');
-    wrap.id = 'sejoli-bom-modal';
-    wrap.className = 'fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4';
-    wrap.innerHTML = `
-      <div class="bg-white text-slate-800 rounded-xl shadow-2xl w-full max-w-3xl overflow-hidden border border-slate-200">
-        <div class="px-5 py-4 bg-stone-900 text-white flex items-center justify-between">
+  function ensureModal() {
+    if (document.getElementById('scm-bom-modal')) return;
+    const el = document.createElement('div');
+    el.id = 'scm-bom-modal';
+    el.className = 'fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-3';
+    el.innerHTML = `
+      <div class="bg-white text-slate-800 rounded-xl shadow-2xl w-full max-w-5xl overflow-hidden border border-slate-200">
+        <div class="px-5 py-3.5 bg-[#1f3a52] text-white flex items-center justify-between">
           <div>
-            <div class="text-[11px] uppercase tracking-wider text-amber-300 font-semibold">Back Office &bull; Bill of Materials</div>
-            <h3 id="bom-modal-title" class="text-lg font-bold">Edit BOM Menu</h3>
+            <div class="text-[11px] uppercase tracking-wider text-sky-200 font-semibold">WIP / BOM Calculator (SCM Style)</div>
+            <h3 id="scm-bom-title" class="text-lg font-bold">Edit BOM Menu</h3>
           </div>
-          <button type="button" id="bom-close-btn" class="text-stone-300 hover:text-white text-xl leading-none">&times;</button>
+          <button type="button" id="scm-close" class="text-white/80 hover:text-white text-2xl leading-none">&times;</button>
         </div>
 
-        <div class="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-200 text-sm">
-            <div>
-              <label class="block text-xs text-slate-500">Harga Jual (Rp)</label>
-              <input id="bom-price-input" type="number" min="0" step="100" class="mt-1 w-full border border-slate-300 rounded px-2.5 py-1.5 font-semibold" />
-            </div>
-            <div>
-              <label class="block text-xs text-slate-500">Total HPP BOM (Otomatis)</label>
-              <div id="bom-total-hpp" class="mt-1 py-1.5 font-bold text-teal-700 text-base">Rp 0</div>
-            </div>
-            <div>
-              <label class="block text-xs text-slate-500">Estimasi Food Cost %</label>
-              <div id="bom-fc-pct" class="mt-1 py-1.5 font-bold text-slate-800 text-base">0%</div>
-            </div>
-          </div>
-
+        <div class="p-4 space-y-4 max-h-[78vh] overflow-y-auto">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap gap-2">
-              <button type="button" id="bom-add-row-btn" class="px-3 py-1.5 rounded bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold">+ Tambah Bahan</button>
-              <button type="button" id="bom-download-csv-btn" class="px-3 py-1.5 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-semibold">Unduh Template CSV</button>
-              <label class="px-3 py-1.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-semibold cursor-pointer">
-                Import CSV BOM
-                <input id="bom-import-csv-input" type="file" accept=".csv,text/csv" class="hidden" />
+              <button type="button" id="scm-add-row" class="px-3 py-1.5 rounded bg-[#1f3a52] text-white text-xs font-semibold">+ Tambah Bahan</button>
+              <button type="button" id="scm-dl-csv" class="px-3 py-1.5 rounded bg-slate-200 text-slate-800 text-xs font-semibold">Unduh Template CSV</button>
+              <label class="px-3 py-1.5 rounded bg-amber-100 text-amber-900 text-xs font-semibold cursor-pointer">
+                Import CSV
+                <input id="scm-csv-input" type="file" accept=".csv,text/csv" class="hidden" />
               </label>
             </div>
-            <button type="button" id="bom-copy-json-btn" class="text-xs text-slate-600 hover:underline">Salin JSON BOM</button>
+            <div class="text-xs text-slate-500">Ketik nama bahan → otomatis ambil kisaran harga paket (bisa diedit manual).</div>
           </div>
 
-          <div class="overflow-x-auto border border-slate-200 rounded-lg">
-            <table class="w-full text-sm">
-              <thead class="bg-slate-100 text-xs uppercase text-slate-600">
+          <datalist id="scm-catalog-list"></datalist>
+
+          <div class="overflow-x-auto border border-slate-300 rounded-lg">
+            <table class="w-full text-xs">
+              <thead class="bg-[#dce6f1] text-slate-900">
                 <tr>
-                  <th class="py-2 px-2.5 text-left">Nama Bahan</th>
-                  <th class="py-2 px-2.5 text-left w-24">Qty</th>
-                  <th class="py-2 px-2.5 text-left w-24">Satuan</th>
-                  <th class="py-2 px-2.5 text-left w-32">Harga / Satuan</th>
-                  <th class="py-2 px-2.5 text-right w-32">Subtotal</th>
-                  <th class="py-2 px-2.5 text-center w-12">Hapus</th>
+                  <th class="p-2 text-left w-10">No</th>
+                  <th class="p-2 text-left">Ingredients</th>
+                  <th class="p-2 text-right w-24">Used Jumlah</th>
+                  <th class="p-2 text-center w-20">Satuan</th>
+                  <th class="p-2 text-right w-28">Harga Paket</th>
+                  <th class="p-2 text-right w-24">Pack Qty</th>
+                  <th class="p-2 text-center w-20">Pack Unit</th>
+                  <th class="p-2 text-right w-28">Total</th>
+                  <th class="p-2 text-center w-10"></th>
                 </tr>
               </thead>
-              <tbody id="bom-rows-tbody" class="divide-y divide-slate-100"></tbody>
+              <tbody id="scm-rows" class="divide-y divide-slate-200"></tbody>
             </table>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <div class="border border-slate-200 rounded-lg p-3 space-y-2 bg-slate-50">
+              <div class="font-bold text-slate-700 uppercase">Yield &amp; Porsi</div>
+              <div class="grid grid-cols-3 gap-2">
+                <label>Yield (g/ml)
+                  <input id="scm-yield" type="number" step="any" class="mt-1 w-full border rounded px-2 py-1 bg-white" />
+                </label>
+                <label>Berat / Porsi
+                  <input id="scm-weight" type="number" step="any" class="mt-1 w-full border rounded px-2 py-1 bg-white" />
+                </label>
+                <label>Jumlah Porsi
+                  <input id="scm-portions" type="number" min="1" step="any" class="mt-1 w-full border rounded px-2 py-1 bg-white" />
+                </label>
+              </div>
+            </div>
+
+            <div class="border border-slate-200 rounded-lg p-3 space-y-1.5 bg-sky-50/50">
+              <div class="flex justify-between"><span>Total Harga Bahan</span><strong id="scm-sum-raw">Rp 0</strong></div>
+              <div class="flex justify-between items-center">
+                <span>Add Cost (%)</span>
+                <input id="scm-add-pct" type="number" min="0" max="100" step="1" class="w-20 border rounded px-2 py-0.5 text-right bg-white" />
+              </div>
+              <div class="flex justify-between"><span>Total Cost (incl. Add Cost)</span><strong id="scm-sum-total" class="text-teal-700">Rp 0</strong></div>
+              <div class="flex justify-between"><span>Cost / Portion</span><strong id="scm-cost-portion" class="text-[#1f3a52]">Rp 0</strong></div>
+              <div class="flex justify-between items-center pt-1 border-t">
+                <span>Harga Jual Menu</span>
+                <input id="scm-price" type="number" min="0" step="100" class="w-28 border rounded px-2 py-0.5 text-right font-semibold bg-white" />
+              </div>
+              <div class="flex justify-between"><span>Margin / Food Cost %</span><strong id="scm-margin">-</strong></div>
+            </div>
           </div>
         </div>
 
-        <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
-          <button type="button" id="bom-cancel-btn" class="px-4 py-2 rounded border border-slate-300 text-sm font-medium hover:bg-slate-100">Batal</button>
-          <button type="button" id="bom-save-btn" class="px-4 py-2 rounded bg-red-700 hover:bg-red-800 text-white text-sm font-semibold">Simpan BOM &amp; HPP</button>
+        <div class="px-5 py-3 bg-slate-100 border-t flex justify-end gap-2">
+          <button type="button" id="scm-cancel" class="px-4 py-2 rounded border border-slate-300 text-sm">Batal</button>
+          <button type="button" id="scm-save" class="px-4 py-2 rounded bg-red-700 hover:bg-red-800 text-white text-sm font-semibold">Simpan BOM &amp; Update HPP</button>
         </div>
       </div>
     `;
-    document.body.appendChild(wrap);
+    document.body.appendChild(el);
 
-    document.getElementById('bom-close-btn').onclick = closeBomModal;
-    document.getElementById('bom-cancel-btn').onclick = closeBomModal;
-    document.getElementById('bom-add-row-btn').onclick = () => {
-      draftRows.push({ ingredient: '', qty: 1, unit: 'gr', unitCost: 0 });
-      renderBomRows();
+    document.getElementById('scm-close').onclick = closeModal;
+    document.getElementById('scm-cancel').onclick = closeModal;
+    document.getElementById('scm-add-row').onclick = () => {
+      draft.items.push({ ingredient: '', usedQty: 0, unit: 'g', packPrice: 0, packQty: 1000, packUnit: 'g' });
+      renderRows();
     };
-    document.getElementById('bom-price-input').oninput = recalcBomSummary;
-    document.getElementById('bom-download-csv-btn').onclick = downloadBomTemplateCsv;
-    document.getElementById('bom-import-csv-input').onchange = handleBomCsvImport;
-    document.getElementById('bom-copy-json-btn').onclick = copyBomJson;
-    document.getElementById('bom-save-btn').onclick = saveBomModal;
+    ['scm-yield', 'scm-weight', 'scm-portions', 'scm-add-pct', 'scm-price'].forEach(id => {
+      document.getElementById(id).oninput = recalcSummary;
+    });
+    document.getElementById('scm-dl-csv').onclick = downloadCsv;
+    document.getElementById('scm-csv-input').onchange = importCsv;
+    document.getElementById('scm-save').onclick = saveBom;
   }
 
-  function recalcBomSummary() {
-    const totalHpp = draftRows.reduce((sum, r) => sum + (Number(r.qty || 0) * Number(r.unitCost || 0)), 0);
-    const price = Number(document.getElementById('bom-price-input')?.value || 0);
-    const pct = price > 0 ? ((totalHpp / price) * 100).toFixed(1) : '0.0';
-    const hppEl = document.getElementById('bom-total-hpp');
-    const pctEl = document.getElementById('bom-fc-pct');
-    if (hppEl) hppEl.textContent = formatRpLocal(totalHpp);
-    if (pctEl) pctEl.textContent = `${pct}%`;
-    return totalHpp;
+  function refreshDatalist() {
+    const dl = document.getElementById('scm-catalog-list');
+    if (!dl) return;
+    dl.innerHTML = getIngredientCatalog().map(c => `<option value="${c.name}"></option>`).join('');
   }
 
-  function renderBomRows() {
-    const tbody = document.getElementById('bom-rows-tbody');
-    if (!tbody) return;
-    if (!draftRows.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="py-4 text-center text-slate-400">Belum ada bahan BOM. Klik "+ Tambah Bahan" atau Import CSV.</td></tr>';
-      recalcBomSummary();
-      return;
-    }
+  function recalcSummary() {
+    const rawTotal = draft.items.reduce((s, r) => s + calcRowTotal(r), 0);
+    const addPct = Number(document.getElementById('scm-add-pct')?.value || 0);
+    const totalCost = rawTotal * (1 + addPct / 100);
+    const portions = Math.max(1, Number(document.getElementById('scm-portions')?.value || 1));
+    const costPortion = totalCost / portions;
+    const price = Number(document.getElementById('scm-price')?.value || 0);
+    const margin = price - costPortion;
+    const fcPct = price > 0 ? ((costPortion / price) * 100).toFixed(1) : '0.0';
 
-    tbody.innerHTML = draftRows.map((row, idx) => {
-      const sub = Number(row.qty || 0) * Number(row.unitCost || 0);
+    document.getElementById('scm-sum-raw').textContent = fmtRp(rawTotal);
+    document.getElementById('scm-sum-total').textContent = fmtRp(totalCost);
+    document.getElementById('scm-cost-portion').textContent = fmtRp(costPortion);
+    document.getElementById('scm-margin').textContent = `${fmtRp(margin)} (FC ${fcPct}%)`;
+  }
+
+  function renderRows() {
+    refreshDatalist();
+    const tbody = document.getElementById('scm-rows');
+    const catalog = getIngredientCatalog();
+
+    tbody.innerHTML = draft.items.map((r, i) => {
+      const total = calcRowTotal(r);
       return `
         <tr>
-          <td class="p-1.5"><input type="text" data-idx="${idx}" data-field="ingredient" value="${String(row.ingredient || '').replace(/"/g, '&quot;')}" placeholder="Contoh: Ayam Katsu / Beras" class="bom-inp w-full border border-slate-300 rounded px-2 py-1 text-sm" /></td>
-          <td class="p-1.5"><input type="number" step="any" min="0" data-idx="${idx}" data-field="qty" value="${row.qty ?? 0}" class="bom-inp w-full border border-slate-300 rounded px-2 py-1 text-sm" /></td>
-          <td class="p-1.5"><input type="text" data-idx="${idx}" data-field="unit" value="${String(row.unit || 'gr').replace(/"/g, '&quot;')}" placeholder="gr / ml / pcs" class="bom-inp w-full border border-slate-300 rounded px-2 py-1 text-sm" /></td>
-          <td class="p-1.5"><input type="number" step="any" min="0" data-idx="${idx}" data-field="unitCost" value="${row.unitCost ?? 0}" class="bom-inp w-full border border-slate-300 rounded px-2 py-1 text-sm" /></td>
-          <td class="p-1.5 text-right font-semibold text-slate-700">${formatRpLocal(sub)}</td>
-          <td class="p-1.5 text-center"><button type="button" data-del="${idx}" class="bom-del text-red-600 hover:bg-red-50 px-2 py-1 rounded font-bold">&times;</button></td>
+          <td class="p-1.5 text-slate-500">${i + 1}</td>
+          <td class="p-1.5"><input list="scm-catalog-list" data-i="${i}" data-f="ingredient" value="${(r.ingredient || '').replace(/"/g, '&quot;')}" placeholder="Ketik bahan..." class="scm-in w-full border rounded px-2 py-1" /></td>
+          <td class="p-1.5"><input type="number" step="any" data-i="${i}" data-f="usedQty" value="${r.usedQty ?? 0}" class="scm-in w-full border rounded px-1.5 py-1 text-right" /></td>
+          <td class="p-1.5"><input data-i="${i}" data-f="unit" value="${r.unit || 'g'}" class="scm-in w-full border rounded px-1.5 py-1 text-center" /></td>
+          <td class="p-1.5"><input type="number" step="any" data-i="${i}" data-f="packPrice" value="${r.packPrice ?? 0}" class="scm-in w-full border rounded px-1.5 py-1 text-right" /></td>
+          <td class="p-1.5"><input type="number" step="any" data-i="${i}" data-f="packQty" value="${r.packQty ?? 1000}" class="scm-in w-full border rounded px-1.5 py-1 text-right" /></td>
+          <td class="p-1.5"><input data-i="${i}" data-f="packUnit" value="${r.packUnit || 'g'}" class="scm-in w-full border rounded px-1.5 py-1 text-center" /></td>
+          <td class="p-1.5 text-right font-semibold text-teal-700">${fmtRp(total)}</td>
+          <td class="p-1.5 text-center"><button type="button" data-del="${i}" class="scm-del text-red-600 font-bold px-1.5">&times;</button></td>
         </tr>
       `;
     }).join('');
 
-    tbody.querySelectorAll('.bom-inp').forEach(inp => {
+    tbody.querySelectorAll('.scm-in').forEach(inp => {
       inp.oninput = () => {
-        const i = Number(inp.dataset.idx);
-        const f = inp.dataset.field;
-        draftRows[i][f] = (f === 'qty' || f === 'unitCost') ? Number(inp.value || 0) : inp.value;
-        recalcBomSummary();
+        const i = Number(inp.dataset.i);
+        const f = inp.dataset.f;
+        const val = ['usedQty', 'packPrice', 'packQty'].includes(f) ? Number(inp.value || 0) : inp.value;
+        draft.items[i][f] = val;
+
+        if (f === 'ingredient') {
+          const match = catalog.find(c => norm(c.name) === norm(val));
+          if (match) {
+            draft.items[i].unit = match.unit;
+            draft.items[i].packQty = match.packQty;
+            draft.items[i].packUnit = match.packUnit;
+            draft.items[i].packPrice = match.packPrice;
+            renderRows();
+            return;
+          }
+        }
+        renderRows();
       };
     });
 
-    tbody.querySelectorAll('.bom-del').forEach(btn => {
+    tbody.querySelectorAll('.scm-del').forEach(btn => {
       btn.onclick = () => {
-        draftRows.splice(Number(btn.dataset.del), 1);
-        renderBomRows();
+        draft.items.splice(Number(btn.dataset.del), 1);
+        renderRows();
       };
     });
 
-    recalcBomSummary();
+    recalcSummary();
   }
 
   function openBomEditorByIndex(idx) {
     const { list } = getMenuStore();
     const menu = list[idx];
     if (!menu) return;
-    ensureBomModal();
-    activeMenuIndex = idx;
+    ensureModal();
+    activeIdx = idx;
 
-    const menuKey = String(menu.id || menu.name || idx);
-    const bomMap = loadBomMap();
-    const existingBom = Array.isArray(menu.bom) && menu.bom.length
-      ? menu.bom
-      : (Array.isArray(bomMap[menuKey]) ? bomMap[menuKey] : []);
+    const key = String(menu.id || menu.name || idx);
+    const saved = loadJson(BOM_MAP_KEY, {})[key];
+    draft = {
+      menuName: menu.name || menu.nama || 'Menu',
+      price: Number(menu.price ?? menu.harga ?? 0),
+      yieldQty: Number(saved?.yieldQty ?? 0),
+      portionWeight: Number(saved?.portionWeight ?? 0),
+      portions: Number(saved?.portions ?? 1) || 1,
+      addCostRate: Number(saved?.addCostRate ?? 0.1),
+      items: Array.isArray(saved?.items) && saved.items.length
+        ? saved.items.map(x => ({ ...x }))
+        : [{ ingredient: '', usedQty: 0, unit: 'g', packPrice: 0, packQty: 1000, packUnit: 'g' }]
+    };
 
-    draftRows = existingBom.map(r => ({
-      ingredient: r.ingredient || r.name || '',
-      qty: Number(r.qty || 0),
-      unit: r.unit || 'gr',
-      unitCost: Number(r.unitCost ?? r.cost ?? 0)
-    }));
+    document.getElementById('scm-bom-title').textContent = `BOM / WIP — ${draft.menuName}`;
+    document.getElementById('scm-price').value = draft.price;
+    document.getElementById('scm-yield').value = draft.yieldQty;
+    document.getElementById('scm-weight').value = draft.portionWeight;
+    document.getElementById('scm-portions').value = draft.portions;
+    document.getElementById('scm-add-pct').value = Math.round(draft.addCostRate * 100);
+    renderRows();
 
-    document.getElementById('bom-modal-title').textContent = `Edit BOM — ${menu.name || menu.nama || 'Menu'}`;
-    document.getElementById('bom-price-input').value = Number(menu.price ?? menu.harga ?? 0);
-    renderBomRows();
-
-    const modal = document.getElementById('sejoli-bom-modal');
+    const modal = document.getElementById('scm-bom-modal');
     modal.classList.remove('hidden');
     modal.classList.add('flex');
   }
 
-  function closeBomModal() {
-    const modal = document.getElementById('sejoli-bom-modal');
+  function closeModal() {
+    const modal = document.getElementById('scm-bom-modal');
     if (!modal) return;
     modal.classList.add('hidden');
     modal.classList.remove('flex');
-    activeMenuIndex = null;
+    activeIdx = null;
   }
 
-  function saveBomModal() {
+  function saveBom() {
     const { list, kind } = getMenuStore();
-    if (activeMenuIndex === null || !list[activeMenuIndex]) return;
+    if (activeIdx === null || !list[activeIdx]) return;
+    const menu = list[activeIdx];
 
-    const menu = list[activeMenuIndex];
-    const cleanRows = draftRows
-      .filter(r => String(r.ingredient || '').trim() !== '')
-      .map(r => ({
-        ingredient: String(r.ingredient).trim(),
-        qty: Number(r.qty || 0),
-        unit: String(r.unit || 'gr').trim() || 'gr',
-        unitCost: Number(r.unitCost || 0),
-        subtotal: Number(r.qty || 0) * Number(r.unitCost || 0)
-      }));
+    const addPct = Number(document.getElementById('scm-add-pct')?.value || 0);
+    const portions = Math.max(1, Number(document.getElementById('scm-portions')?.value || 1));
+    const price = Number(document.getElementById('scm-price')?.value || menu.price || 0);
+    const rawTotal = draft.items.reduce((s, r) => s + calcRowTotal(r), 0);
+    const totalCost = rawTotal * (1 + addPct / 100);
+    const costPortion = Math.round(totalCost / portions);
 
-    const totalHpp = cleanRows.reduce((s, r) => s + r.subtotal, 0);
-    const nextPrice = Number(document.getElementById('bom-price-input')?.value || menu.price || 0);
+    const payload = {
+      yieldQty: Number(document.getElementById('scm-yield')?.value || 0),
+      portionWeight: Number(document.getElementById('scm-weight')?.value || 0),
+      portions,
+      addCostRate: addPct / 100,
+      items: draft.items.filter(r => norm(r.ingredient) !== '').map(r => ({ ...r, total: calcRowTotal(r) }))
+    };
 
-    menu.bom = cleanRows;
-    menu.hppBom = totalHpp;
-    menu.bomCost = totalHpp;
-    menu.price = nextPrice;
+    const bomMap = loadJson(BOM_MAP_KEY, {});
+    bomMap[String(menu.id || menu.name || activeIdx)] = payload;
+    saveJson(BOM_MAP_KEY, bomMap);
 
-    const bomMap = loadBomMap();
-    bomMap[String(menu.id || menu.name || activeMenuIndex)] = cleanRows;
-    saveBomMap(bomMap);
+    // Update katalog harga bahan agar menu lain ikut dapat estimasi otomatis
+    const catalog = getIngredientCatalog();
+    payload.items.forEach(it => {
+      if (Number(it.packPrice || 0) <= 0) return;
+      const idx = catalog.findIndex(c => norm(c.name) === norm(it.ingredient));
+      const itemCat = { name: it.ingredient, unit: it.unit, packQty: it.packQty || 1000, packUnit: it.packUnit || it.unit, packPrice: it.packPrice };
+      if (idx >= 0) catalog[idx] = itemCat; else catalog.push(itemCat);
+    });
+    saveJson(CATALOG_KEY, catalog);
+
+    menu.price = price;
+    menu.hppBom = costPortion;
+    menu.bomCost = costPortion;
+    menu.bom = payload.items;
 
     if (kind === 'v2' && typeof window.saveV2 === 'function') window.saveV2();
     if (kind === 'app' && typeof window.saveState === 'function') window.saveState();
     if (typeof window.renderAllV2 === 'function') window.renderAllV2();
     if (typeof window.renderPOS === 'function') window.renderPOS();
 
-    closeBomModal();
-    if (typeof window.showToast === 'function') {
-      window.showToast(`BOM "${menu.name}" tersimpan (${formatRpLocal(totalHpp)}).`);
-    }
+    closeModal();
+    if (typeof window.showToast === 'function') window.showToast(`BOM ${draft.menuName} disimpan (HPP ${fmtRp(costPortion)}/porsi).`);
   }
 
-  function downloadBomTemplateCsv() {
-    const { list } = getMenuStore();
-    const menu = activeMenuIndex !== null ? list[activeMenuIndex] : null;
-    const menuName = menu?.name || 'Menu';
-    const csv = [
-      'menu_name,ingredient,qty,unit,unit_cost',
-      `"${menuName}","Bahan Utama",120,"gr",50`,
-      `"${menuName}","Saus / Bumbu",30,"ml",40`,
-      `"${menuName}","Kemasan",1,"pcs",1500`
-    ].join('\n');
-
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  function downloadCsv() {
+    const rows = [
+      'No,Ingredients,Used Jumlah,Satuan,Harga Paket,Pack Qty,Pack Unit',
+      '1,Daging sapi,2000,g,152000,1000,g',
+      '2,Garam,15,g,87500,1000,g',
+      '3,Kecap manis,75,ml,306000,8400,ml'
+    ];
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `template-bom-${menuName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`;
+    a.download = `template-bom-scm-${norm(draft.menuName || 'menu').replace(/[^a-z0-9]+/g, '-')}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
 
-  function handleBomCsvImport(e) {
+  function importCsv(e) {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
       const lines = String(reader.result || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-      const rows = [];
-      for (let i = 0; i < lines.length; i++) {
-        const parts = lines[i].split(',').map(p => p.replace(/^"|"$/g, '').trim());
-        if (i === 0 && /ingredient|bahan/i.test(lines[i])) continue;
-        const offset = parts.length >= 5 ? 1 : 0;
-        const ingredient = parts[offset] || '';
-        const qty = Number(parts[offset + 1] || 0);
-        const unit = parts[offset + 2] || 'gr';
-        const unitCost = Number(parts[offset + 3] || 0);
-        if (ingredient) rows.push({ ingredient, qty, unit, unitCost });
-      }
-      if (rows.length) {
-        draftRows = rows;
-        renderBomRows();
-      }
+      const parsed = [];
+      lines.forEach((line, idx) => {
+        if (idx === 0 && /ingredients|bahan/i.test(line)) return;
+        const c = line.split(',').map(x => x.replace(/^"|"$/g, '').trim());
+        const offset = /^\d+$/.test(c[0] || '') ? 1 : 0;
+        if (!c[offset]) return;
+        parsed.push({
+          ingredient: c[offset],
+          usedQty: Number(c[offset + 1] || 0),
+          unit: c[offset + 2] || 'g',
+          packPrice: Number(c[offset + 3] || 0),
+          packQty: Number(c[offset + 4] || 1000) || 1000,
+          packUnit: c[offset + 5] || c[offset + 2] || 'g'
+        });
+      });
+      if (parsed.length) { draft.items = parsed; renderRows(); }
     };
     reader.readAsText(file);
     e.target.value = '';
   }
 
-  function copyBomJson() {
-    const text = JSON.stringify(draftRows, null, 2);
-    navigator.clipboard?.writeText(text).catch(() => {});
-    if (typeof window.showToast === 'function') window.showToast('JSON BOM disalin.');
-  }
+  window.openBomEditorByIndex = openBomEditorByIndex;
 
-  // Hubungkan otomatis ke tombol Edit di tabel Master Menu
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
-    if (!btn) return;
+    if (!btn || !/edit/i.test((btn.textContent || '').trim())) return;
     const row = btn.closest('tr');
     if (!row) return;
-    const isEditBtn = /edit/i.test((btn.textContent || '').trim());
-    if (!isEditBtn) return;
-
     const { list } = getMenuStore();
-    if (!list.length) return;
-    const firstCellText = (row.cells?.[0]?.textContent || '').trim().toLowerCase();
-    const matchIdx = list.findIndex(m => String(m.name || m.nama || '').trim().toLowerCase() === firstCellText);
-    if (matchIdx >= 0) {
+    const label = norm(row.cells?.[0]?.textContent || '');
+    const idx = list.findIndex(m => norm(m.name || m.nama) === label);
+    if (idx >= 0) {
       e.preventDefault();
       e.stopPropagation();
-      openBomEditorByIndex(matchIdx);
+      openBomEditorByIndex(idx);
     }
   }, true);
 })();
-/* SELESAI: SEJOLI BOM EDITOR & TEMPLATE */
+/* SELESAI: SEJOLI BOM EDITOR SCM */
+</script>
+<script>
+/* MULAI: INJECT BOM SCM KE MODAL EDIT MENU */
+(() => {
+  if (window.__sejoliModalBomInjected) return;
+  window.__sejoliModalBomInjected = true;
+
+  const BOM_KEY = 'sejoli_menu_bom_scm_v3';
+  const CAT_KEY = 'sejoli_bahan_catalog_v3';
+
+  const DEFAULT_BAHAN = [
+    { name: 'Daging sapi', unit: 'g', packQty: 1000, packUnit: 'g', packPrice: 152000 },
+    { name: 'Bumbu racik indofood gule', unit: 'pcs', packQty: 1, packUnit: 'pcs', packPrice: 2500 },
+    { name: 'Garam', unit: 'g', packQty: 1000, packUnit: 'g', packPrice: 87500 },
+    { name: 'Royco sapi', unit: 'g', packQty: 230, packUnit: 'g', packPrice: 12500 },
+    { name: 'Gula pasir', unit: 'g', packQty: 1000, packUnit: 'g', packPrice: 18500 },
+    { name: 'Air mentah', unit: 'ml', packQty: 10000, packUnit: 'ml', packPrice: 0 },
+    { name: 'Daun jeruk', unit: 'g', packQty: 1000, packUnit: 'g', packPrice: 50000 },
+    { name: 'Serai', unit: 'g', packQty: 1000, packUnit: 'g', packPrice: 12000 },
+    { name: 'Daun salam', unit: 'g', packQty: 1000, packUnit: 'g', packPrice: 15000 },
+    { name: 'Mecín', unit: 'g', packQty: 250, packUnit: 'g', packPrice: 15000 },
+    { name: 'Kecap manis', unit: 'ml', packQty: 8400, packUnit: 'ml', packPrice: 306000 }
+  ];
+
+  const norm = s => String(s || '').trim().toLowerCase();
+  const rp = n => 'Rp ' + Math.round(Number(n || 0)).toLocaleString('id-ID');
+
+  const readJson = (k, fb) => {
+    try { return JSON.parse(localStorage.getItem(k) || 'null') ?? fb; } catch (_) { return fb; }
+  };
+  const writeJson = (k, v) => {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {}
+  };
+
+  let currentMenuKey = '';
+  let currentMenuObj = null;
+  let bomDraft = { portions: 1, addCostPct: 10, rows: [] };
+
+  function rowSubtotal(r) {
+    const used = Number(r.usedQty || 0);
+    const packQty = Number(r.packQty || 0);
+    const packPrice = Number(r.packPrice || 0);
+    if (!used || !packQty || !packPrice) return 0;
+    return (used / packQty) * packPrice;
+  }
+
+  function getCatalog() {
+    const saved = readJson(CAT_KEY, null);
+    const base = Array.isArray(saved) && saved.length ? saved : [...DEFAULT_BAHAN];
+    const map = readJson(BOM_KEY, {});
+    Object.values(map).forEach(entry => {
+      (entry?.rows || []).forEach(r => {
+        if (!r?.ingredient || Number(r.packPrice || 0) <= 0) return;
+        if (!base.some(b => norm(b.name) === norm(r.ingredient))) {
+          base.push({
+            name: r.ingredient,
+            unit: r.unit || 'g',
+            packQty: Number(r.packQty || 1000) || 1000,
+            packUnit: r.packUnit || r.unit || 'g',
+            packPrice: Number(r.packPrice || 0)
+          });
+        }
+      });
+    });
+    return base;
+  }
+
+  function findMenuByName(name) {
+    const target = norm(name);
+    const stores = [window.stateV2?.menus, window.appState?.menus].filter(Array.isArray);
+    for (const arr of stores) {
+      const found = arr.find(m => norm(m?.name || m?.nama) === target);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function getModalCard(nameInput) {
+    let el = nameInput.parentElement;
+    for (let i = 0; i < 8 && el; i++) {
+      if (el.querySelector('button') && /simpan/i.test(el.textContent || '')) return el;
+      el = el.parentElement;
+    }
+    return nameInput.closest('div[class*="rounded"]');
+  }
+
+  function renderBomRows() {
+    const tbody = document.getElementById('inject-bom-tbody');
+    const dl = document.getElementById('inject-bom-datalist');
+    if (!tbody) return;
+
+    const catalog = getCatalog();
+    if (dl) dl.innerHTML = catalog.map(c => `<option value="${c.name}"></option>`).join('');
+
+    tbody.innerHTML = bomDraft.rows.map((r, i) => {
+      const sub = rowSubtotal(r);
+      return `
+        <tr>
+          <td class="p-1"><input list="inject-bom-datalist" data-i="${i}" data-f="ingredient" value="${String(r.ingredient || '').replace(/"/g, '&quot;')}" placeholder="Nama bahan..." class="jb-in w-full border rounded px-1.5 py-1 text-xs" /></td>
+          <td class="p-1"><input type="number" step="any" data-i="${i}" data-f="usedQty" value="${r.usedQty ?? 0}" class="jb-in w-full border rounded px-1.5 py-1 text-xs text-right" /></td>
+          <td class="p-1"><input data-i="${i}" data-f="unit" value="${r.unit || 'g'}" class="jb-in w-full border rounded px-1 py-1 text-xs text-center" /></td>
+          <td class="p-1"><input type="number" step="any" data-i="${i}" data-f="packPrice" value="${r.packPrice ?? 0}" class="jb-in w-full border rounded px-1.5 py-1 text-xs text-right" /></td>
+          <td class="p-1"><input type="number" step="any" data-i="${i}" data-f="packQty" value="${r.packQty ?? 1000}" class="jb-in w-full border rounded px-1.5 py-1 text-xs text-right" /></td>
+          <td class="p-1 text-right font-semibold text-teal-700">${rp(sub)}</td>
+          <td class="p-1 text-center"><button type="button" data-del="${i}" class="jb-del text-red-600 font-bold px-1">&times;</button></td>
+        </tr>
+      `;
+    }).join('');
+
+    const rawSum = bomDraft.rows.reduce((s, r) => s + rowSubtotal(r), 0);
+    const addPct = Number(document.getElementById('inject-bom-addpct')?.value ?? bomDraft.addCostPct ?? 10);
+    const portions = Math.max(1, Number(document.getElementById('inject-bom-portions')?.value ?? bomDraft.portions ?? 1));
+    const totalCost = rawSum * (1 + addPct / 100);
+    const hppPerPortion = Math.round(totalCost / portions);
+
+    const hppEl = document.getElementById('inject-bom-hpp');
+    if (hppEl) hppEl.textContent = rp(hppPerPortion);
+
+    tbody.querySelectorAll('.jb-in').forEach(inp => {
+      inp.oninput = () => {
+        const i = Number(inp.dataset.i);
+        const f = inp.dataset.f;
+        const val = ['usedQty', 'packPrice', 'packQty'].includes(f) ? Number(inp.value || 0) : inp.value;
+        bomDraft.rows[i][f] = val;
+        if (f === 'ingredient') {
+          const match = catalog.find(c => norm(c.name) === norm(val));
+          if (match) {
+            bomDraft.rows[i].unit = match.unit;
+            bomDraft.rows[i].packQty = match.packQty;
+            bomDraft.rows[i].packPrice = match.packPrice;
+          }
+        }
+        renderBomRows();
+      };
+    });
+
+    tbody.querySelectorAll('.jb-del').forEach(btn => {
+      btn.onclick = () => {
+        bomDraft.rows.splice(Number(btn.dataset.del), 1);
+        renderBomRows();
+      };
+    });
+  }
+
+  function injectBomIntoOpenModal() {
+    const inputs = [...document.querySelectorAll('input')].filter(el => el.offsetParent !== null);
+    const nameInput = inputs.find(el => {
+      const v = norm(el.value);
+      return v && findMenuByName(v);
+    });
+    if (!nameInput) return;
+
+    const card = getModalCard(nameInput);
+    if (!card || card.querySelector('#inject-bom-panel')) return;
+
+    const menu = findMenuByName(nameInput.value);
+    currentMenuObj = menu;
+    currentMenuKey = norm(menu?.id || menu?.name || nameInput.value);
+
+    const saved = readJson(BOM_KEY, {})[currentMenuKey];
+    bomDraft = {
+      portions: Number(saved?.portions ?? 1) || 1,
+      addCostPct: Number(saved?.addCostPct ?? 10),
+      rows: Array.isArray(saved?.rows) && saved.rows.length
+        ? saved.rows.map(r => ({ ...r }))
+        : [{ ingredient: '', usedQty: 0, unit: 'g', packPrice: 0, packQty: 1000 }]
+    };
+
+    const panel = document.createElement('div');
+    panel.id = 'inject-bom-panel';
+    panel.className = 'mt-4 pt-4 border-t border-slate-200 space-y-3';
+    panel.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="text-sm font-bold text-slate-800">Resep / BOM &amp; Estimasi HPP</div>
+        <div class="flex gap-2">
+          <button type="button" id="inject-bom-add" class="px-2.5 py-1 rounded bg-slate-800 text-white text-xs font-semibold">+ Bahan</button>
+          <button type="button" id="inject-bom-csv" class="px-2.5 py-1 rounded bg-slate-200 text-slate-800 text-xs font-semibold">Template CSV</button>
+        </div>
+      </div>
+      <datalist id="inject-bom-datalist"></datalist>
+      <div class="overflow-x-auto border border-slate-200 rounded-lg max-h-48 overflow-y-auto">
+        <table class="w-full text-xs">
+          <thead class="bg-slate-100 text-slate-600">
+            <tr>
+              <th class="p-1.5 text-left">Bahan</th>
+              <th class="p-1.5 text-right w-20">Gramasi</th>
+              <th class="p-1.5 text-center w-14">Unit</th>
+              <th class="p-1.5 text-right w-24">Harga Paket</th>
+              <th class="p-1.5 text-right w-20">Isi Paket</th>
+              <th class="p-1.5 text-right w-24">Kisaran</th>
+              <th class="p-1.5 w-8"></th>
+            </tr>
+          </thead>
+          <tbody id="inject-bom-tbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-3 bg-teal-50 border border-teal-200 rounded-lg px-3 py-2 text-xs">
+        <div class="flex items-center gap-3">
+          <label>Porsi <input id="inject-bom-portions" type="number" min="1" value="${bomDraft.portions}" class="w-14 border rounded px-1.5 py-0.5 bg-white ml-1" /></label>
+          <label>Add Cost % <input id="inject-bom-addpct" type="number" min="0" value="${bomDraft.addCostPct}" class="w-14 border rounded px-1.5 py-0.5 bg-white ml-1" /></label>
+        </div>
+        <div>HPP / Porsi: <strong id="inject-bom-hpp" class="text-sm text-teal-800">Rp 0</strong></div>
+      </div>
+    `;
+
+    const saveBtn = [...card.querySelectorAll('button')].find(b => /simpan/i.test(b.textContent || ''));
+    if (saveBtn && saveBtn.parentElement) {
+      saveBtn.parentElement.insertBefore(panel, saveBtn);
+    } else {
+      card.appendChild(panel);
+    }
+
+    document.getElementById('inject-bom-add').onclick = () => {
+      bomDraft.rows.push({ ingredient: '', usedQty: 0, unit: 'g', packPrice: 0, packQty: 1000 });
+      renderBomRows();
+    };
+    document.getElementById('inject-bom-portions').oninput = renderBomRows;
+    document.getElementById('inject-bom-addpct').oninput = renderBomRows;
+    document.getElementById('inject-bom-csv').onclick = () => {
+      const csv = 'ingredient,usedQty,unit,packPrice,packQty\nDaging sapi,120,g,152000,1000\nGaram,5,g,87500,1000';
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'template-bom-menu.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+
+    if (saveBtn && !saveBtn.dataset.bomHooked) {
+      saveBtn.dataset.bomHooked = '1';
+      saveBtn.addEventListener('click', () => {
+        const portions = Math.max(1, Number(document.getElementById('inject-bom-portions')?.value || 1));
+        const addCostPct = Number(document.getElementById('inject-bom-addpct')?.value || 0);
+        const rawSum = bomDraft.rows.reduce((s, r) => s + rowSubtotal(r), 0);
+        const hppPerPortion = Math.round((rawSum * (1 + addCostPct / 100)) / portions);
+
+        const cleanRows = bomDraft.rows.filter(r => norm(r.ingredient) !== '');
+        const map = readJson(BOM_KEY, {});
+        map[currentMenuKey] = { portions, addCostPct, rows: cleanRows };
+        writeJson(BOM_KEY, map);
+
+        const cat = getCatalog();
+        cleanRows.forEach(r => {
+          if (Number(r.packPrice || 0) <= 0) return;
+          const idx = cat.findIndex(c => norm(c.name) === norm(r.ingredient));
+          const entry = { name: r.ingredient, unit: r.unit || 'g', packQty: r.packQty || 1000, packUnit: r.unit || 'g', packPrice: Number(r.packPrice) };
+          if (idx >= 0) cat[idx] = entry; else cat.push(entry);
+        });
+        writeJson(CAT_KEY, cat);
+
+        if (currentMenuObj) {
+          currentMenuObj.hppBom = hppPerPortion;
+          currentMenuObj.bomCost = hppPerPortion;
+          currentMenuObj.bom = cleanRows;
+        }
+        if (typeof window.saveV2 === 'function') window.saveV2();
+        if (typeof window.renderAllV2 === 'function') setTimeout(() => window.renderAllV2(), 120);
+      }, true);
+    }
+
+    renderBomRows();
+  }
+
+  const obs = new MutationObserver(() => setTimeout(injectBomIntoOpenModal, 40));
+  obs.observe(document.body, { childList: true, subtree: true });
+})();
+/* SELESAI: INJECT BOM SCM KE MODAL EDIT MENU */
 </script>
 </body>
 </html>
