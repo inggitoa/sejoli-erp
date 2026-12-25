@@ -386,7 +386,30 @@
                     <div class="bg-white p-4 rounded-2xl border border-[#EFE5D5]"><div class="text-xs font-bold text-[#6E5850]">KERUGIAN WASTE</div><div id="kpi-waste" class="text-xl font-extrabold text-[#B80F0A] mt-1">Rp 0</div></div>
                     <div class="bg-white p-4 rounded-2xl border border-[#EFE5D5]"><div class="text-xs font-bold text-[#6E5850]">NILAI STOK GUDANG</div><div id="kpi-stock" class="text-xl font-extrabold text-[#2B1E1A] mt-1">Rp 0</div></div>
                 </div>
+<!-- MULAI: ESB LIVE VIEW -->
+<div id="esb-live-view" class="mt-6 space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+    <div>
+      <h3 class="text-lg font-semibold text-slate-900">Live View</h3>
+      <p id="esb-date-label" class="text-xs text-slate-500">Hari ini</p>
+    </div>
 
+    <div class="flex flex-wrap items-center gap-2 text-xs">
+      <input type="date" id="esb-start-date" onchange="renderEsbLiveView()"
+        class="border border-slate-300 rounded-md px-2.5 py-1.5 text-slate-700 bg-white">
+      <span class="text-slate-400">s.d.</span>
+      <input type="date" id="esb-end-date" onchange="renderEsbLiveView()"
+        class="border border-slate-300 rounded-md px-2.5 py-1.5 text-slate-700 bg-white">
+      <button type="button" onclick="resetEsbToToday()"
+        class="px-3 py-1.5 rounded-md border border-teal-600 text-teal-700 hover:bg-teal-50 font-medium">
+        Hari Ini
+      </button>
+    </div>
+  </div>
+
+  <div id="esb-kpi-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
+</div>
+<!-- SELESAI: ESB LIVE VIEW -->
                 <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
                     <div class="lg:col-span-2 bg-white p-5 rounded-2xl border border-[#EFE5D5]">
                         <h3 class="font-bold text-base mb-3">Analisis Pareto Menu Terlaris</h3>
@@ -951,6 +974,137 @@
                 if (el) el.innerHTML = html;
             });
         }
+/* MULAI: ESB LIVE VIEW JS */
+function getLocalDateKey(dateObj = new Date()) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function normalizeTxDate(tx) {
+  if (!tx) return '';
+  const raw = tx.date || tx.tanggal || tx.createdAt || tx.timestamp || '';
+  if (!raw) return '';
+  if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw)) {
+    return raw.slice(0, 10);
+  }
+  const dt = new Date(raw);
+  return Number.isNaN(dt.getTime()) ? '' : getLocalDateKey(dt);
+}
+
+function resetEsbToToday() {
+  const today = getLocalDateKey();
+  const startEl = document.getElementById('esb-start-date');
+  const endEl = document.getElementById('esb-end-date');
+  if (startEl) startEl.value = today;
+  if (endEl) endEl.value = today;
+  renderEsbLiveView();
+}
+
+function formatIdr(n) {
+  return 'Rp ' + Number(n || 0).toLocaleString('id-ID');
+}
+
+function getSejoliState() {
+  if (window.appState) return window.appState;
+  if (typeof state !== 'undefined') return state;
+  if (typeof db !== 'undefined' && db) return db;
+  return {};
+}
+
+function renderEsbLiveView() {
+  const today = getLocalDateKey();
+  const startEl = document.getElementById('esb-start-date');
+  const endEl = document.getElementById('esb-end-date');
+
+  if (startEl && !startEl.value) startEl.value = today;
+  if (endEl && !endEl.value) endEl.value = today;
+
+  const startDate = startEl ? startEl.value : today;
+  const endDate = endEl ? endEl.value : today;
+
+  const labelEl = document.getElementById('esb-date-label');
+  if (labelEl) {
+    const fmt = d => d ? d.split('-').reverse().join('-') : '-';
+    labelEl.textContent = startDate === endDate ? fmt(startDate) : `${fmt(startDate)} s.d. ${fmt(endDate)}`;
+  }
+
+  const st = getSejoliState();
+  const allTx = Array.isArray(st.transactions)
+    ? st.transactions
+    : Array.isArray(st.sales)
+      ? st.sales
+      : [];
+
+  const inRange = item => {
+    const d = normalizeTxDate(item);
+    if (!d) return false;
+    return d >= startDate && d <= endDate;
+  };
+
+  const filteredTx = allTx.filter(inRange);
+  const isVoid = t => ['VOID', 'VOID_APPROVED', 'CANCELLED', 'BATAL'].includes(String(t.status || '').toUpperCase());
+  const activeTx = filteredTx.filter(t => !isVoid(t));
+  const voidTx = filteredTx.filter(isVoid);
+
+  const netSales = activeTx.reduce((s, t) => s + Number(t.netTotal ?? t.net_sales ?? t.total ?? 0), 0);
+  const grossSales = filteredTx.reduce((s, t) => s + Number(t.grossTotal ?? t.gross_sales ?? t.total ?? 0), 0);
+  const cancelledSales = voidTx.reduce((s, t) => s + Number(t.total ?? t.netTotal ?? 0), 0);
+  const paxTotal = activeTx.reduce((s, t) => s + Number(t.pax || t.guests || 1), 0);
+  const billCount = activeTx.length;
+
+  const pendingArr = Array.isArray(st.pendingPreorders) ? st.pendingPreorders.filter(inRange) : [];
+  const removedArr = Array.isArray(st.removedItems) ? st.removedItems.filter(inRange) : [];
+  const nonSalesArr = Array.isArray(st.nonSalesTransactions) ? st.nonSalesTransactions.filter(inRange) : [];
+
+  const pendingNetSales = pendingArr.reduce((s, x) => s + Number(x.total ?? x.amount ?? 0), 0);
+  const removedItemTotal = removedArr.reduce((s, x) => s + Number(x.total ?? x.price ?? 0), 0);
+  const nonSalesCount = nonSalesArr.length;
+
+  const avgPerPax = paxTotal > 0 ? Math.round(netSales / paxTotal) : 0;
+  const avgPerBill = billCount > 0 ? Math.round(netSales / billCount) : 0;
+
+  const cards = [
+    { label: 'NET SALES', val: formatIdr(netSales), color: 'bg-teal-600', icon: 'banknote' },
+    { label: 'GROSS SALES', val: formatIdr(grossSales), color: 'bg-teal-600', icon: 'banknote' },
+    { label: 'PENDING NET SALES', val: formatIdr(pendingNetSales), color: 'bg-emerald-600', icon: 'hourglass' },
+    { label: 'REMOVED / DELETED ITEM', val: formatIdr(removedItemTotal), color: 'bg-orange-500', icon: 'ban' },
+    { label: 'NON SALES TRANSACTION', val: String(nonSalesCount), color: 'bg-orange-500', icon: 'gift', arrow: true },
+    { label: 'CANCELLED OR VOID SALES', val: formatIdr(cancelledSales), color: 'bg-orange-500', icon: 'ban', arrow: true },
+    { label: 'PAX TOTAL', val: String(paxTotal), color: 'bg-blue-700', icon: 'users' },
+    { label: 'AVERAGE NET SALES PER PAX', val: formatIdr(avgPerPax), color: 'bg-blue-700', icon: 'banknote' },
+    { label: 'NUMBER OF BILL', val: String(billCount), color: 'bg-amber-500', icon: 'file-text' },
+    { label: 'AVERAGE NET SALES PER BILL', val: formatIdr(avgPerBill), color: 'bg-amber-500', icon: 'banknote' }
+  ];
+
+  const grid = document.getElementById('esb-kpi-grid');
+  if (!grid) return;
+
+  grid.innerHTML = cards.map(c => `
+    <div class="flex items-center bg-slate-50 border border-slate-200 rounded-md overflow-hidden">
+      <div class="w-20 self-stretch ${c.color} text-white flex items-center justify-center shrink-0">
+        <i data-lucide="${c.icon}" class="w-8 h-8"></i>
+      </div>
+      <div class="flex-1 px-4 py-3 flex items-center justify-between gap-2">
+        <div>
+          <div class="text-[11px] font-semibold tracking-wide text-slate-600 uppercase">${c.label}</div>
+          <div class="text-2xl font-bold text-teal-700 mt-0.5">${c.val}</div>
+        </div>
+        ${c.arrow ? '<span class="w-6 h-6 rounded-full bg-rose-500 text-white text-xs flex items-center justify-center">&rsaquo;</span>' : ''}
+      </div>
+    </div>
+  `).join('');
+
+  if (window.lucide && typeof window.lucide.createIcons === 'function') {
+    window.lucide.createIcons();
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  setTimeout(renderEsbLiveView, 250);
+});
+/* SELESAI: ESB LIVE VIEW JS */
 
         function triggerLogoUpload() { document.getElementById('logo-upload-input')?.click(); }
 
