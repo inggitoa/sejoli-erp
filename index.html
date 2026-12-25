@@ -1598,9 +1598,17 @@ document.addEventListener('DOMContentLoaded', () => {
         function openReceiptModal(order) {
             document.getElementById('rcpt-queue').textContent = '#' + order.queueNo;
             document.getElementById('rcpt-customer').textContent = order.customerName;
+const rcptDt = order.createdAt ? new Date(order.createdAt) : new Date();
+const rcptDate = /^\d{4}-\d{2}-\d{2}$/.test(String(order.date || ''))
+  ? order.date.split('-').reverse().join('/')
+  : rcptDt.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' });
+const rcptTime = /^\d{2}:\d{2}/.test(String(order.time || ''))
+  ? String(order.time).slice(0, 5) + ' WIB'
+  : rcptDt.toTimeString().slice(0, 5) + ' WIB';
             document.getElementById('rcpt-body').innerHTML = `
                 <div class="flex justify-between text-[#6E5850]"><span>Order ID</span><span class="font-mono font-bold">${order.id}</span></div>
-                <div class="flex justify-between text-[#6E5850]"><span>Layanan / Bayar</span><span class="font-bold">${order.type} • ${order.paymentMethod}</span></div>
+		<div class="flex justify-between text-[#6E5850]"><span>Tanggal / Jam</span><span class="font-mono font-bold">${rcptDate} • ${rcptTime}</span></div>
+		<div class="flex justify-between text-[#6E5850]"><span>Layanan / Bayar</span><span class="font-bold">${order.type} • ${order.paymentMethod}</span></div>
                 <div class="border-t border-dashed border-[#DFD2BE] my-2 pt-2 space-y-1">
                     ${order.items.map(it => `<div class="flex justify-between"><span>${it.qty}x ${it.name}${it.note ? ` (${it.note})` : ''}</span><span class="font-bold">${formatRp(it.price * it.qty)}</span></div>`).join('')}
                 </div>
