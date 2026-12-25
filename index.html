@@ -2979,5 +2979,326 @@ document.addEventListener('DOMContentLoaded', () => {
 /* SELESAI: ESB LIVE VIEW JS */
     
 </script>
+<script>
+/* MULAI: SEJOLI BOM EDITOR & TEMPLATE */
+(() => {
+  if (window.__sejoliBomEditorReady) return;
+  window.__sejoliBomEditorReady = true;
+
+  const BOM_STORAGE_KEY = 'sejoli_menu_bom_v1';
+  let activeMenuIndex = null;
+  let draftRows = [];
+
+  function getMenuStore() {
+    if (window.stateV2 && Array.isArray(window.stateV2.menus)) {
+      return { list: window.stateV2.menus, kind: 'v2' };
+    }
+    if (window.appState && Array.isArray(window.appState.menus)) {
+      return { list: window.appState.menus, kind: 'app' };
+    }
+    return { list: [], kind: 'none' };
+  }
+
+  function loadBomMap() {
+    try {
+      return JSON.parse(localStorage.getItem(BOM_STORAGE_KEY) || '{}') || {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveBomMap(map) {
+    try {
+      localStorage.setItem(BOM_STORAGE_KEY, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  function formatRpLocal(n) {
+    return 'Rp ' + Math.round(Number(n || 0)).toLocaleString('id-ID');
+  }
+
+  function ensureBomModal() {
+    if (document.getElementById('sejoli-bom-modal')) return;
+    const wrap = document.createElement('div');
+    wrap.id = 'sejoli-bom-modal';
+    wrap.className = 'fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4';
+    wrap.innerHTML = `
+      <div class="bg-white text-slate-800 rounded-xl shadow-2xl w-full max-w-3xl overflow-hidden border border-slate-200">
+        <div class="px-5 py-4 bg-stone-900 text-white flex items-center justify-between">
+          <div>
+            <div class="text-[11px] uppercase tracking-wider text-amber-300 font-semibold">Back Office &bull; Bill of Materials</div>
+            <h3 id="bom-modal-title" class="text-lg font-bold">Edit BOM Menu</h3>
+          </div>
+          <button type="button" id="bom-close-btn" class="text-stone-300 hover:text-white text-xl leading-none">&times;</button>
+        </div>
+
+        <div class="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-200 text-sm">
+            <div>
+              <label class="block text-xs text-slate-500">Harga Jual (Rp)</label>
+              <input id="bom-price-input" type="number" min="0" step="100" class="mt-1 w-full border border-slate-300 rounded px-2.5 py-1.5 font-semibold" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500">Total HPP BOM (Otomatis)</label>
+              <div id="bom-total-hpp" class="mt-1 py-1.5 font-bold text-teal-700 text-base">Rp 0</div>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500">Estimasi Food Cost %</label>
+              <div id="bom-fc-pct" class="mt-1 py-1.5 font-bold text-slate-800 text-base">0%</div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="bom-add-row-btn" class="px-3 py-1.5 rounded bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold">+ Tambah Bahan</button>
+              <button type="button" id="bom-download-csv-btn" class="px-3 py-1.5 rounded bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-semibold">Unduh Template CSV</button>
+              <label class="px-3 py-1.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-semibold cursor-pointer">
+                Import CSV BOM
+                <input id="bom-import-csv-input" type="file" accept=".csv,text/csv" class="hidden" />
+              </label>
+            </div>
+            <button type="button" id="bom-copy-json-btn" class="text-xs text-slate-600 hover:underline">Salin JSON BOM</button>
+          </div>
+
+          <div class="overflow-x-auto border border-slate-200 rounded-lg">
+            <table class="w-full text-sm">
+              <thead class="bg-slate-100 text-xs uppercase text-slate-600">
+                <tr>
+                  <th class="py-2 px-2.5 text-left">Nama Bahan</th>
+                  <th class="py-2 px-2.5 text-left w-24">Qty</th>
+                  <th class="py-2 px-2.5 text-left w-24">Satuan</th>
+                  <th class="py-2 px-2.5 text-left w-32">Harga / Satuan</th>
+                  <th class="py-2 px-2.5 text-right w-32">Subtotal</th>
+                  <th class="py-2 px-2.5 text-center w-12">Hapus</th>
+                </tr>
+              </thead>
+              <tbody id="bom-rows-tbody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+          <button type="button" id="bom-cancel-btn" class="px-4 py-2 rounded border border-slate-300 text-sm font-medium hover:bg-slate-100">Batal</button>
+          <button type="button" id="bom-save-btn" class="px-4 py-2 rounded bg-red-700 hover:bg-red-800 text-white text-sm font-semibold">Simpan BOM &amp; HPP</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(wrap);
+
+    document.getElementById('bom-close-btn').onclick = closeBomModal;
+    document.getElementById('bom-cancel-btn').onclick = closeBomModal;
+    document.getElementById('bom-add-row-btn').onclick = () => {
+      draftRows.push({ ingredient: '', qty: 1, unit: 'gr', unitCost: 0 });
+      renderBomRows();
+    };
+    document.getElementById('bom-price-input').oninput = recalcBomSummary;
+    document.getElementById('bom-download-csv-btn').onclick = downloadBomTemplateCsv;
+    document.getElementById('bom-import-csv-input').onchange = handleBomCsvImport;
+    document.getElementById('bom-copy-json-btn').onclick = copyBomJson;
+    document.getElementById('bom-save-btn').onclick = saveBomModal;
+  }
+
+  function recalcBomSummary() {
+    const totalHpp = draftRows.reduce((sum, r) => sum + (Number(r.qty || 0) * Number(r.unitCost || 0)), 0);
+    const price = Number(document.getElementById('bom-price-input')?.value || 0);
+    const pct = price > 0 ? ((totalHpp / price) * 100).toFixed(1) : '0.0';
+    const hppEl = document.getElementById('bom-total-hpp');
+    const pctEl = document.getElementById('bom-fc-pct');
+    if (hppEl) hppEl.textContent = formatRpLocal(totalHpp);
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    return totalHpp;
+  }
+
+  function renderBomRows() {
+    const tbody = document.getElementById('bom-rows-tbody');
+    if (!tbody) return;
+    if (!draftRows.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="py-4 text-center text-slate-400">Belum ada bahan BOM. Klik "+ Tambah Bahan" atau Import CSV.</td></tr>';
+      recalcBomSummary();
+      return;
+    }
+
+    tbody.innerHTML = draftRows.map((row, idx) => {
+      const sub = Number(row.qty || 0) * Number(row.unitCost || 0);
+      return `
+        <tr>
+          <td class="p-1.5"><input type="text" data-idx="${idx}" data-field="ingredient" value="${String(row.ingredient || '').replace(/"/g, '&quot;')}" placeholder="Contoh: Ayam Katsu / Beras" class="bom-inp w-full border border-slate-300 rounded px-2 py-1 text-sm" /></td>
+          <td class="p-1.5"><input type="number" step="any" min="0" data-idx="${idx}" data-field="qty" value="${row.qty ?? 0}" class="bom-inp w-full border border-slate-300 rounded px-2 py-1 text-sm" /></td>
+          <td class="p-1.5"><input type="text" data-idx="${idx}" data-field="unit" value="${String(row.unit || 'gr').replace(/"/g, '&quot;')}" placeholder="gr / ml / pcs" class="bom-inp w-full border border-slate-300 rounded px-2 py-1 text-sm" /></td>
+          <td class="p-1.5"><input type="number" step="any" min="0" data-idx="${idx}" data-field="unitCost" value="${row.unitCost ?? 0}" class="bom-inp w-full border border-slate-300 rounded px-2 py-1 text-sm" /></td>
+          <td class="p-1.5 text-right font-semibold text-slate-700">${formatRpLocal(sub)}</td>
+          <td class="p-1.5 text-center"><button type="button" data-del="${idx}" class="bom-del text-red-600 hover:bg-red-50 px-2 py-1 rounded font-bold">&times;</button></td>
+        </tr>
+      `;
+    }).join('');
+
+    tbody.querySelectorAll('.bom-inp').forEach(inp => {
+      inp.oninput = () => {
+        const i = Number(inp.dataset.idx);
+        const f = inp.dataset.field;
+        draftRows[i][f] = (f === 'qty' || f === 'unitCost') ? Number(inp.value || 0) : inp.value;
+        recalcBomSummary();
+      };
+    });
+
+    tbody.querySelectorAll('.bom-del').forEach(btn => {
+      btn.onclick = () => {
+        draftRows.splice(Number(btn.dataset.del), 1);
+        renderBomRows();
+      };
+    });
+
+    recalcBomSummary();
+  }
+
+  function openBomEditorByIndex(idx) {
+    const { list } = getMenuStore();
+    const menu = list[idx];
+    if (!menu) return;
+    ensureBomModal();
+    activeMenuIndex = idx;
+
+    const menuKey = String(menu.id || menu.name || idx);
+    const bomMap = loadBomMap();
+    const existingBom = Array.isArray(menu.bom) && menu.bom.length
+      ? menu.bom
+      : (Array.isArray(bomMap[menuKey]) ? bomMap[menuKey] : []);
+
+    draftRows = existingBom.map(r => ({
+      ingredient: r.ingredient || r.name || '',
+      qty: Number(r.qty || 0),
+      unit: r.unit || 'gr',
+      unitCost: Number(r.unitCost ?? r.cost ?? 0)
+    }));
+
+    document.getElementById('bom-modal-title').textContent = `Edit BOM — ${menu.name || menu.nama || 'Menu'}`;
+    document.getElementById('bom-price-input').value = Number(menu.price ?? menu.harga ?? 0);
+    renderBomRows();
+
+    const modal = document.getElementById('sejoli-bom-modal');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+
+  function closeBomModal() {
+    const modal = document.getElementById('sejoli-bom-modal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+    activeMenuIndex = null;
+  }
+
+  function saveBomModal() {
+    const { list, kind } = getMenuStore();
+    if (activeMenuIndex === null || !list[activeMenuIndex]) return;
+
+    const menu = list[activeMenuIndex];
+    const cleanRows = draftRows
+      .filter(r => String(r.ingredient || '').trim() !== '')
+      .map(r => ({
+        ingredient: String(r.ingredient).trim(),
+        qty: Number(r.qty || 0),
+        unit: String(r.unit || 'gr').trim() || 'gr',
+        unitCost: Number(r.unitCost || 0),
+        subtotal: Number(r.qty || 0) * Number(r.unitCost || 0)
+      }));
+
+    const totalHpp = cleanRows.reduce((s, r) => s + r.subtotal, 0);
+    const nextPrice = Number(document.getElementById('bom-price-input')?.value || menu.price || 0);
+
+    menu.bom = cleanRows;
+    menu.hppBom = totalHpp;
+    menu.bomCost = totalHpp;
+    menu.price = nextPrice;
+
+    const bomMap = loadBomMap();
+    bomMap[String(menu.id || menu.name || activeMenuIndex)] = cleanRows;
+    saveBomMap(bomMap);
+
+    if (kind === 'v2' && typeof window.saveV2 === 'function') window.saveV2();
+    if (kind === 'app' && typeof window.saveState === 'function') window.saveState();
+    if (typeof window.renderAllV2 === 'function') window.renderAllV2();
+    if (typeof window.renderPOS === 'function') window.renderPOS();
+
+    closeBomModal();
+    if (typeof window.showToast === 'function') {
+      window.showToast(`BOM "${menu.name}" tersimpan (${formatRpLocal(totalHpp)}).`);
+    }
+  }
+
+  function downloadBomTemplateCsv() {
+    const { list } = getMenuStore();
+    const menu = activeMenuIndex !== null ? list[activeMenuIndex] : null;
+    const menuName = menu?.name || 'Menu';
+    const csv = [
+      'menu_name,ingredient,qty,unit,unit_cost',
+      `"${menuName}","Bahan Utama",120,"gr",50`,
+      `"${menuName}","Saus / Bumbu",30,"ml",40`,
+      `"${menuName}","Kemasan",1,"pcs",1500`
+    ].join('\n');
+
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `template-bom-${menuName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function handleBomCsvImport(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const lines = String(reader.result || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const rows = [];
+      for (let i = 0; i < lines.length; i++) {
+        const parts = lines[i].split(',').map(p => p.replace(/^"|"$/g, '').trim());
+        if (i === 0 && /ingredient|bahan/i.test(lines[i])) continue;
+        const offset = parts.length >= 5 ? 1 : 0;
+        const ingredient = parts[offset] || '';
+        const qty = Number(parts[offset + 1] || 0);
+        const unit = parts[offset + 2] || 'gr';
+        const unitCost = Number(parts[offset + 3] || 0);
+        if (ingredient) rows.push({ ingredient, qty, unit, unitCost });
+      }
+      if (rows.length) {
+        draftRows = rows;
+        renderBomRows();
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  }
+
+  function copyBomJson() {
+    const text = JSON.stringify(draftRows, null, 2);
+    navigator.clipboard?.writeText(text).catch(() => {});
+    if (typeof window.showToast === 'function') window.showToast('JSON BOM disalin.');
+  }
+
+  // Hubungkan otomatis ke tombol Edit di tabel Master Menu
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const row = btn.closest('tr');
+    if (!row) return;
+    const isEditBtn = /edit/i.test((btn.textContent || '').trim());
+    if (!isEditBtn) return;
+
+    const { list } = getMenuStore();
+    if (!list.length) return;
+    const firstCellText = (row.cells?.[0]?.textContent || '').trim().toLowerCase();
+    const matchIdx = list.findIndex(m => String(m.name || m.nama || '').trim().toLowerCase() === firstCellText);
+    if (matchIdx >= 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      openBomEditorByIndex(matchIdx);
+    }
+  }, true);
+})();
+/* SELESAI: SEJOLI BOM EDITOR & TEMPLATE */
+</script>
 </body>
 </html>
