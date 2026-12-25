@@ -945,7 +945,7 @@
             const saved = localStorage.getItem(LOGO_STORAGE_KEY);
             const html = saved
                 ? `<img src="${saved}" alt="Logo Sejoli" class="w-full h-full object-contain">`
-                : `<img src="_SEJOLI MENU A4 _2.jpg" alt="Logo Sejoli" class="w-full h-full object-contain" onerror="this.outerHTML=DEFAULT_LOGO_SVG">`;
+                : `<img src="logo.jpg" alt="Logo Sejoli" class="w-full h-full object-contain" onerror="this.outerHTML=DEFAULT_LOGO_SVG">`;
             ['sidebar-logo-container', 'mobile-logo-container', 'header-badge-logo'].forEach(id => {
                 const el = document.getElementById(id);
                 if (el) el.innerHTML = html;
