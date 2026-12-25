@@ -386,30 +386,368 @@
                     <div class="bg-white p-4 rounded-2xl border border-[#EFE5D5]"><div class="text-xs font-bold text-[#6E5850]">KERUGIAN WASTE</div><div id="kpi-waste" class="text-xl font-extrabold text-[#B80F0A] mt-1">Rp 0</div></div>
                     <div class="bg-white p-4 rounded-2xl border border-[#EFE5D5]"><div class="text-xs font-bold text-[#6E5850]">NILAI STOK GUDANG</div><div id="kpi-stock" class="text-xl font-extrabold text-[#2B1E1A] mt-1">Rp 0</div></div>
                 </div>
-<!-- MULAI: ESB LIVE VIEW -->
-<div id="esb-live-view" class="mt-6 space-y-4">
-  <div class="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
-    <div>
-      <h3 class="text-lg font-semibold text-slate-900">Live View</h3>
-      <p id="esb-date-label" class="text-xs text-slate-500">Hari ini</p>
-    </div>
+/* MULAI: ESB LIVE VIEW JS */
+function getLocalDateKey(dateObj = new Date()) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
-    <div class="flex flex-wrap items-center gap-2 text-xs">
-      <input type="date" id="esb-start-date" onchange="renderEsbLiveView()"
-        class="border border-slate-300 rounded-md px-2.5 py-1.5 text-slate-700 bg-white">
-      <span class="text-slate-400">s.d.</span>
-      <input type="date" id="esb-end-date" onchange="renderEsbLiveView()"
-        class="border border-slate-300 rounded-md px-2.5 py-1.5 text-slate-700 bg-white">
-      <button type="button" onclick="resetEsbToToday()"
-        class="px-3 py-1.5 rounded-md border border-teal-600 text-teal-700 hover:bg-teal-50 font-medium">
-        Hari Ini
-      </button>
-    </div>
-  </div>
+function getLocalTimeKey(dateObj = new Date()) {
+  const hh = String(dateObj.getHours()).padStart(2, '0');
+  const mm = String(dateObj.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
 
-  <div id="esb-kpi-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
-</div>
-<!-- SELESAI: ESB LIVE VIEW -->
+function normalizeCategoryBucket(rawCat) {
+  const c = String(rawCat || '').trim().toLowerCase();
+  if (
+    c.includes('food') || c.includes('makanan') || c.includes('rice') ||
+    c.includes('bowl') || c.includes('pasta') || c.includes('meal')
+  ) return 'Food';
+  if (
+    c.includes('drink') || c.includes('minuman') || c.includes('coffee') ||
+    c.includes('kopi') || c.includes('tea') || c.includes('latte')
+  ) return 'Drink';
+  if (
+    c.includes('snack') || c.includes('bakery') || c.includes('roti') ||
+    c.includes('toast') || c.includes('kue') || c.includes('pastry')
+  ) return 'Snack';
+  return 'Others';
+}
+
+function buildNormalizedItems(cartOrItems = [], menuMaster = [], fallbackCat = 'Others', fallbackTotal = 0) {
+  const menuMap = new Map();
+  if (Array.isArray(menuMaster)) {
+    menuMaster.forEach(m => {
+      const key = String(m?.id || m?.sku || m?.name || m?.nama || '').trim().toLowerCase();
+      if (key) menuMap.set(key, m);
+    });
+  }
+
+  const list = Array.isArray(cartOrItems) && cartOrItems.length
+    ? cartOrItems
+    : [{ name: 'Item', category: fallbackCat, qty: 1, price: fallbackTotal, subtotal: fallbackTotal }];
+
+  return list.map(it => {
+    const lookupKey = String(it?.menuId || it?.id || it?.sku || it?.name || it?.nama || '').trim().toLowerCase();
+    const master = menuMap.get(lookupKey) || {};
+    const qty = Math.max(0, Number(it?.qty ?? it?.quantity ?? 1) || 0);
+    const price = Math.max(0, Number(it?.price ?? it?.harga ?? master?.price ?? master?.harga ?? 0) || 0);
+    const rawCat = it?.category ?? it?.kategori ?? master?.category ?? master?.kategori ?? fallbackCat ?? 'Others';
+    const category = normalizeCategoryBucket(rawCat);
+    const subtotal = Number(it?.subtotal ?? it?.subTotal ?? (qty * price)) || 0;
+
+    return {
+      ...it,
+      name: it?.name || it?.nama || master?.name || master?.nama || 'Item',
+      category,
+      qty,
+      price,
+      subtotal
+    };
+  });
+}
+
+function buildSejoliCheckoutPayload({
+  cartItems = [],
+  menuMaster = [],
+  subtotal = 0,
+  packagingFee = 0,
+  discount = 0,
+  tax = 0,
+  pax = 1,
+  status = 'PAID',
+  extra = {}
+} = {}) {
+  const now = new Date();
+  const items = buildNormalizedItems(cartItems, menuMaster, extra.category || 'Others', subtotal);
+  const itemsSubtotal = items.reduce((s, it) => s + Number(it.subtotal || 0), 0);
+  const grossTotal = Number(extra.grossTotal ?? (itemsSubtotal + Number(packagingFee || 0))) || 0;
+  const netTotal = Number(extra.netTotal ?? Math.max(0, grossTotal - Number(discount || 0) + Number(tax || 0))) || 0;
+
+  return {
+    ...extra,
+    date: getLocalDateKey(now),
+    time: getLocalTimeKey(now),
+    createdAt: now.toISOString(),
+    items,
+    grossTotal,
+    netTotal,
+    total: Number(extra.total ?? netTotal) || 0,
+    pax: Math.max(1, Number(pax || 1) || 1),
+    status
+  };
+}
+
+function normalizeTransactionRecord(tx = {}, menuMaster = []) {
+  const rawDtSource = tx.createdAt || tx.timestamp || tx.datetime || tx.date || tx.tanggal || '';
+  let dt = rawDtSource ? new Date(rawDtSource) : new Date();
+  if (Number.isNaN(dt.getTime())) dt = new Date();
+
+  const date = (typeof tx.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(tx.date))
+    ? tx.date
+    : (typeof tx.tanggal === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(tx.tanggal))
+      ? tx.tanggal
+      : getLocalDateKey(dt);
+
+  const timeMatch = String(tx.time || tx.jam || '').match(/(\d{1,2}:\d{2})/);
+  const time = timeMatch ? timeMatch[1].padStart(5, '0') : getLocalTimeKey(dt);
+
+  const sourceItems = Array.isArray(tx.items) && tx.items.length
+    ? tx.items
+    : Array.isArray(tx.cart) && tx.cart.length
+      ? tx.cart
+      : [];
+
+  const items = buildNormalizedItems(
+    sourceItems,
+    menuMaster,
+    tx.category || tx.kategori || 'Others',
+    tx.total ?? tx.netTotal ?? 0
+  );
+
+  const computedSubtotal = items.reduce((s, it) => s + Number(it.subtotal || 0), 0);
+  const grossTotal = Number(tx.grossTotal ?? tx.gross_sales ?? (computedSubtotal || tx.total || 0)) || 0;
+  const netTotal = Number(tx.netTotal ?? tx.net_sales ?? (computedSubtotal || tx.total || 0)) || 0;
+
+  return {
+    ...tx,
+    date,
+    time,
+    items,
+    grossTotal,
+    netTotal,
+    total: Number(tx.total ?? netTotal) || 0,
+    pax: Math.max(1, Number(tx.pax || tx.guests || 1) || 1)
+  };
+}
+
+function normalizeHourKey(tx) {
+  const t = String(tx?.time || '');
+  const m = t.match(/^(\d{1,2}):\d{2}/);
+  if (m) return `${String(m[1]).padStart(2, '0')}:00`;
+  const dt = new Date(tx?.createdAt || tx?.timestamp || `${tx?.date || getLocalDateKey()}T00:00:00`);
+  return Number.isNaN(dt.getTime()) ? '00:00' : `${String(dt.getHours()).padStart(2, '0')}:00`;
+}
+
+function formatIdr(n) {
+  return 'Rp ' + Number(n || 0).toLocaleString('id-ID');
+}
+
+function getSejoliState() {
+  if (window.appState) return window.appState;
+  if (typeof stateV2 !== 'undefined' && stateV2) return stateV2;
+  if (typeof state !== 'undefined' && state) return state;
+  if (typeof db !== 'undefined' && db) return db;
+  return {};
+}
+
+function resetEsbToToday() {
+  const today = getLocalDateKey();
+  const startEl = document.getElementById('esb-start-date');
+  const endEl = document.getElementById('esb-end-date');
+  if (startEl) startEl.value = today;
+  if (endEl) endEl.value = today;
+  renderEsbLiveView();
+}
+
+function drawDonutFallback(canvas, labels, values, colors) {
+  if (!canvas || !canvas.parentElement) return;
+  const parent = canvas.parentElement;
+  const total = values.reduce((a, b) => a + Number(b || 0), 0);
+  const size = 210;
+  const r = 72;
+  const circ = 2 * Math.PI * r;
+  let offset = 0;
+
+  const slices = total === 0
+    ? `<circle cx="105" cy="105" r="${r}" fill="none" stroke="#e2e8f0" stroke-width="34"/>`
+    : values.map((v, i) => {
+        const num = Number(v || 0);
+        const len = (num / total) * circ;
+        const el = `<circle cx="105" cy="105" r="${r}" fill="none" stroke="${colors[i % colors.length]}" stroke-width="34" stroke-dasharray="${len} ${circ}" stroke-dashoffset="${-offset}" transform="rotate(-90 105 105)"/>`;
+        offset += len;
+        return el;
+      }).join('');
+
+  parent.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 210 210" aria-label="${(labels || []).join(', ')}">${slices}</svg>`;
+}
+
+function renderCompositionTable(tbodyId, rows, colors, total, extraLabel = 'Total') {
+  const tbody = document.getElementById(tbodyId);
+  if (!tbody) return;
+
+  if (!rows.length || total === 0) {
+    tbody.innerHTML = `<tr><td colspan="3" class="py-3 text-center text-slate-400">Belum ada data pada rentang tanggal ini</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows.map((row, idx) => {
+    const label = row[0];
+    const val = Number(row[1] || 0);
+    const meta = row[2] || '';
+    const pct = ((val / total) * 100).toFixed(2).replace('.', ',');
+    const color = colors[idx % colors.length];
+    return `
+      <tr>
+        <td class="py-1.5 flex items-center gap-2">
+          <span class="inline-block w-3 h-3 rounded-xs" style="background:${color}"></span>
+          <span>${label}${meta ? ` <span class="text-slate-400">(${meta})</span>` : ''}</span>
+        </td>
+        <td class="py-1.5 text-right font-medium">${formatIdr(val)}</td>
+        <td class="py-1.5 text-right text-slate-600">${pct} %</td>
+      </tr>
+    `;
+  }).join('') + `
+    <tr class="font-semibold border-t">
+      <td class="py-1.5">${extraLabel}</td>
+      <td class="py-1.5 text-right">${formatIdr(total)}</td>
+      <td class="py-1.5 text-right">100,00 %</td>
+    </tr>
+  `;
+}
+
+function renderEsbSalesComposition(activeTx) {
+  const hourPalette = ['#1f1629', '#b89f8d', '#b8370b', '#2f8f6b', '#2563eb', '#d97706'];
+  const catPalette = ['#3d8f6b', '#0284c7', '#7c3aed', '#475569'];
+
+  const hourTotals = {};
+  const hourPax = {};
+  const catTotals = { Food: 0, Drink: 0, Snack: 0, Others: 0 };
+  const catQty = { Food: 0, Drink: 0, Snack: 0, Others: 0 };
+
+  (activeTx || []).forEach(tx => {
+    const hr = normalizeHourKey(tx);
+    const txSubtotal = Array.isArray(tx.items) && tx.items.length
+      ? tx.items.reduce((s, it) => s + Number(it.subtotal ?? (Number(it.qty || 1) * Number(it.price || 0))), 0)
+      : Number(tx.netTotal ?? tx.total ?? 0);
+
+    hourTotals[hr] = (hourTotals[hr] || 0) + txSubtotal;
+    hourPax[hr] = (hourPax[hr] || 0) + Number(tx.pax || 1);
+
+    (tx.items || []).forEach(it => {
+      const bucket = normalizeCategoryBucket(it.category || it.kategori);
+      const qty = Number(it.qty || 1);
+      const subtotal = Number(it.subtotal ?? (qty * Number(it.price || 0)));
+      catTotals[bucket] += subtotal;
+      catQty[bucket] += qty;
+    });
+  });
+
+  const hourRows = Object.keys(hourTotals)
+    .sort((a, b) => a.localeCompare(b))
+    .map(hr => [hr, hourTotals[hr], `${hourPax[hr] || 0} pax`]);
+  const hourTotal = hourRows.reduce((s, r) => s + r[1], 0);
+
+  const catRows = ['Food', 'Drink', 'Snack', 'Others']
+    .map(cat => [cat, catTotals[cat], `${catQty[cat] || 0} qty`]);
+  const catTotal = catRows.reduce((s, r) => s + r[1], 0);
+
+  renderCompositionTable('esb-time-tbody', hourRows, hourPalette, hourTotal, 'Total (Sales Time)');
+  renderCompositionTable('esb-cat-tbody', catRows, catPalette, catTotal, 'Total (Category)');
+
+  const timeCanvas = document.getElementById('esb-time-donut');
+  const catCanvas = document.getElementById('esb-cat-donut');
+  if (timeCanvas) drawDonutFallback(timeCanvas, hourRows.map(r => r[0]), hourRows.map(r => r[1]), hourPalette);
+  if (catCanvas) drawDonutFallback(catCanvas, catRows.map(r => r[0]), catRows.map(r => r[1]), catPalette);
+}
+
+function renderEsbLiveView() {
+  const today = getLocalDateKey();
+  const startEl = document.getElementById('esb-start-date');
+  const endEl = document.getElementById('esb-end-date');
+
+  if (startEl && !startEl.value) startEl.value = today;
+  if (endEl && !endEl.value) endEl.value = today;
+
+  const startDate = startEl ? startEl.value : today;
+  const endDate = endEl ? endEl.value : today;
+
+  const labelEl = document.getElementById('esb-date-label');
+  if (labelEl) {
+    const fmt = d => d ? d.split('-').reverse().join('-') : '-';
+    labelEl.textContent = startDate === endDate ? fmt(startDate) : `${fmt(startDate)} s.d. ${fmt(endDate)}`;
+  }
+
+  const st = getSejoliState();
+  const menuMaster = Array.isArray(st.menus) ? st.menus : Array.isArray(st.products) ? st.products : [];
+  const rawTx = Array.isArray(st.transactions)
+    ? st.transactions
+    : Array.isArray(st.sales)
+      ? st.sales
+      : [];
+
+  const allTx = rawTx.map(tx => normalizeTransactionRecord(tx, menuMaster));
+  const inRange = item => item.date >= startDate && item.date <= endDate;
+
+  const filteredTx = allTx.filter(inRange);
+  const isVoid = t => ['VOID', 'VOID_APPROVED', 'CANCELLED', 'BATAL'].includes(String(t.status || '').toUpperCase());
+  const activeTx = filteredTx.filter(t => !isVoid(t));
+  const voidTx = filteredTx.filter(isVoid);
+
+  const netSales = activeTx.reduce((s, t) => s + Number(t.netTotal ?? t.total ?? 0), 0);
+  const grossSales = filteredTx.reduce((s, t) => s + Number(t.grossTotal ?? t.total ?? 0), 0);
+  const cancelledSales = voidTx.reduce((s, t) => s + Number(t.total ?? t.netTotal ?? 0), 0);
+  const paxTotal = activeTx.reduce((s, t) => s + Number(t.pax || 1), 0);
+  const billCount = activeTx.length;
+
+  const pendingArr = (Array.isArray(st.pendingPreorders) ? st.pendingPreorders : [])
+    .map(x => normalizeTransactionRecord(x, menuMaster)).filter(inRange);
+  const removedArr = (Array.isArray(st.removedItems) ? st.removedItems : [])
+    .map(x => normalizeTransactionRecord(x, menuMaster)).filter(inRange);
+  const nonSalesArr = (Array.isArray(st.nonSalesTransactions) ? st.nonSalesTransactions : [])
+    .map(x => normalizeTransactionRecord(x, menuMaster)).filter(inRange);
+
+  const pendingNetSales = pendingArr.reduce((s, x) => s + Number(x.netTotal ?? x.total ?? 0), 0);
+  const removedItemTotal = removedArr.reduce((s, x) => s + Number(x.grossTotal ?? x.total ?? 0), 0);
+  const nonSalesCount = nonSalesArr.length;
+
+  const avgPerPax = paxTotal > 0 ? Math.round(netSales / paxTotal) : 0;
+  const avgPerBill = billCount > 0 ? Math.round(netSales / billCount) : 0;
+
+  const cards = [
+    { label: 'NET SALES', val: formatIdr(netSales), color: 'bg-teal-600', icon: 'banknote' },
+    { label: 'GROSS SALES', val: formatIdr(grossSales), color: 'bg-teal-600', icon: 'banknote' },
+    { label: 'PENDING NET SALES', val: formatIdr(pendingNetSales), color: 'bg-emerald-600', icon: 'hourglass' },
+    { label: 'REMOVED / DELETED ITEM', val: formatIdr(removedItemTotal), color: 'bg-orange-500', icon: 'ban' },
+    { label: 'NON SALES TRANSACTION', val: String(nonSalesCount), color: 'bg-orange-500', icon: 'gift' },
+    { label: 'CANCELLED OR VOID SALES', val: formatIdr(cancelledSales), color: 'bg-orange-500', icon: 'ban' },
+    { label: 'PAX TOTAL', val: String(paxTotal), color: 'bg-blue-700', icon: 'users' },
+    { label: 'AVERAGE NET SALES PER PAX', val: formatIdr(avgPerPax), color: 'bg-blue-700', icon: 'banknote' },
+    { label: 'NUMBER OF BILL', val: String(billCount), color: 'bg-amber-500', icon: 'file-text' },
+    { label: 'AVERAGE NET SALES PER BILL', val: formatIdr(avgPerBill), color: 'bg-amber-500', icon: 'banknote' }
+  ];
+
+  const grid = document.getElementById('esb-kpi-grid');
+  if (grid) {
+    grid.innerHTML = cards.map(c => `
+      <div class="flex items-center bg-slate-50 border border-slate-200 rounded-md overflow-hidden">
+        <div class="w-20 self-stretch ${c.color} text-white flex items-center justify-center shrink-0">
+          <i data-lucide="${c.icon}" class="w-8 h-8"></i>
+        </div>
+        <div class="flex-1 px-4 py-3 flex items-center justify-between gap-2">
+          <div>
+            <div class="text-[11px] font-semibold tracking-wide text-slate-600 uppercase">${c.label}</div>
+            <div class="text-2xl font-bold text-teal-700 mt-0.5">${c.val}</div>
+          </div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  renderEsbSalesComposition(activeTx, startDate, endDate);
+
+  if (window.lucide && typeof window.lucide.createIcons === 'function') {
+    window.lucide.createIcons();
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  setTimeout(renderEsbLiveView, 250);
+});
+/* SELESAI: ESB LIVE VIEW JS */
 
 <!-- MULAI: ESB SALES COMPOSITION -->
 <div id="esb-sales-composition" class="mt-6 space-y-4">
