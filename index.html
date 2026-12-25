@@ -386,30 +386,58 @@
                     <div class="bg-white p-4 rounded-2xl border border-[#EFE5D5]"><div class="text-xs font-bold text-[#6E5850]">KERUGIAN WASTE</div><div id="kpi-waste" class="text-xl font-extrabold text-[#B80F0A] mt-1">Rp 0</div></div>
                     <div class="bg-white p-4 rounded-2xl border border-[#EFE5D5]"><div class="text-xs font-bold text-[#6E5850]">NILAI STOK GUDANG</div><div id="kpi-stock" class="text-xl font-extrabold text-[#2B1E1A] mt-1">Rp 0</div></div>
                 </div>
-<!-- MULAI: ESB LIVE VIEW -->
-<div id="esb-live-view" class="mt-6 space-y-4">
-  <div class="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+<!-- MULAI: ESB SALES COMPOSITION -->
+<div id="esb-sales-composition" class="mt-6 space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-3">
     <div>
-      <h3 class="text-lg font-semibold text-slate-900">Live View</h3>
-      <p id="esb-date-label" class="text-xs text-slate-500">Hari ini</p>
-    </div>
-
-    <div class="flex flex-wrap items-center gap-2 text-xs">
-      <input type="date" id="esb-start-date" onchange="renderEsbLiveView()"
-        class="border border-slate-300 rounded-md px-2.5 py-1.5 text-slate-700 bg-white">
-      <span class="text-slate-400">s.d.</span>
-      <input type="date" id="esb-end-date" onchange="renderEsbLiveView()"
-        class="border border-slate-300 rounded-md px-2.5 py-1.5 text-slate-700 bg-white">
-      <button type="button" onclick="resetEsbToToday()"
-        class="px-3 py-1.5 rounded-md border border-teal-600 text-teal-700 hover:bg-teal-50 font-medium">
-        Hari Ini
-      </button>
+      <h3 class="text-lg font-semibold text-slate-900">Sales Composition</h3>
+      <p class="text-xs text-slate-500">Mengikuti rentang tanggal Live View (reset harian, riwayat tetap tersimpan)</p>
     </div>
   </div>
 
-  <div id="esb-kpi-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <!-- Kiri: Sales Time per Jam -->
+    <div class="bg-white border border-slate-200 rounded-md p-4 space-y-3">
+      <div class="text-sm font-semibold text-slate-800">Sales Time (Per Jam)</div>
+      <div class="h-64 flex items-center justify-center">
+        <canvas id="esb-time-donut"></canvas>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs border-collapse">
+          <thead>
+            <tr class="border-b text-slate-500">
+              <th class="text-left py-1.5">Jam</th>
+              <th class="text-right py-1.5">Portion</th>
+              <th class="text-right py-1.5">Percentage</th>
+            </tr>
+          </thead>
+          <tbody id="esb-time-tbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Kanan: Category (Food, Drink, Snack, Others) -->
+    <div class="bg-white border border-slate-200 rounded-md p-4 space-y-3">
+      <div class="text-sm font-semibold text-slate-800">Category</div>
+      <div class="h-64 flex items-center justify-center">
+        <canvas id="esb-cat-donut"></canvas>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs border-collapse">
+          <thead>
+            <tr class="border-b text-slate-500">
+              <th class="text-left py-1.5">Category</th>
+              <th class="text-right py-1.5">Portion</th>
+              <th class="text-right py-1.5">Percentage</th>
+            </tr>
+          </thead>
+          <tbody id="esb-cat-tbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
 </div>
-<!-- SELESAI: ESB LIVE VIEW -->
+<!-- SELESAI: ESB SALES COMPOSITION -->
                 <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
                     <div class="lg:col-span-2 bg-white p-5 rounded-2xl border border-[#EFE5D5]">
                         <h3 class="font-bold text-base mb-3">Analisis Pareto Menu Terlaris</h3>
@@ -1000,6 +1028,7 @@ function resetEsbToToday() {
   if (startEl) startEl.value = today;
   if (endEl) endEl.value = today;
   renderEsbLiveView();
+renderEsbSalesComposition(activeTx, startDate, endDate);
 }
 
 function formatIdr(n) {
@@ -1028,7 +1057,117 @@ function renderEsbLiveView() {
   if (labelEl) {
     const fmt = d => d ? d.split('-').reverse().join('-') : '-';
     labelEl.textContent = startDate === endDate ? fmt(startDate) : `${fmt(startDate)} s.d. ${fmt(endDate)}`;
+renderEsbSalesComposition(activeTx, startDate, endDate);  
+}
+
+
+function normalizeHourKey(tx) {
+  const raw = tx?.time || tx?.jam || tx?.createdAt || tx?.timestamp || '';
+  if (typeof raw === 'string') {
+    const m = raw.match(/(\d{1,2}):\d{2}/);
+    if (m) return `${String(m[1]).padStart(2, '0')}:00`;
   }
+  const dt = new Date(raw || tx?.date || Date.now());
+  if (Number.isNaN(dt.getTime())) return '00:00';
+  return `${String(dt.getHours()).padStart(2, '0')}:00`;
+}
+
+function normalizeCategoryBucket(rawCat) {
+  const c = String(rawCat || '').trim().toLowerCase();
+  if (c.includes('food') || c.includes('makanan') || c.includes('rice') || c.includes('bowl') || c.includes('pasta')) return 'Food';
+  if (c.includes('drink') || c.includes('minuman') || c.includes('coffee') || c.includes('kopi') || c.includes('tea')) return 'Drink';
+  if (c.includes('snack') || c.includes('bakery') || c.includes('roti') || c.includes('toast') || c.includes('kue')) return 'Snack';
+  return 'Others';
+}
+
+function drawDonutFallback(canvas, labels, values, colors) {
+  const parent = canvas.parentElement;
+  const total = values.reduce((a, b) => a + b, 0);
+  const size = 210;
+  const r = 72;
+  const circ = 2 * Math.PI * r;
+  let offset = 0;
+
+  const slices = total === 0
+    ? `<circle cx="105" cy="105" r="${r}" fill="none" stroke="#e2e8f0" stroke-width="34"/>`
+    : values.map((v, i) => {
+        const len = (v / total) * circ;
+        const el = `<circle cx="105" cy="105" r="${r}" fill="none" stroke="${colors[i % colors.length]}" stroke-width="34" stroke-dasharray="${len} ${circ}" stroke-dashoffset="${-offset}" transform="rotate(-90 105 105)"/>`;
+        offset += len;
+        return el;
+      }).join('');
+
+  parent.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 210 210">${slices}</svg>`;
+}
+
+function renderCompositionTable(tbodyId, rows, colors, total) {
+  const tbody = document.getElementById(tbodyId);
+  if (!tbody) return;
+  if (!rows.length || total === 0) {
+    tbody.innerHTML = `<tr><td colspan="3" class="py-3 text-center text-slate-400">Belum ada data pada rentang tanggal ini</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = rows.map(([label, val], idx) => {
+    const pct = ((val / total) * 100).toFixed(2).replace('.', ',');
+    const color = colors[idx % colors.length];
+    return `
+      <tr>
+        <td class="py-1.5 flex items-center gap-2">
+          <span class="inline-block w-3 h-3 rounded-xs" style="background:${color}"></span>
+          <span>${label}</span>
+        </td>
+        <td class="py-1.5 text-right font-medium">${Number(val).toLocaleString('id-ID')}</td>
+        <td class="py-1.5 text-right text-slate-600">${pct} %</td>
+      </tr>
+    `;
+  }).join('') + `
+    <tr class="font-semibold border-t">
+      <td class="py-1.5">Total</td>
+      <td class="py-1.5 text-right">${Number(total).toLocaleString('id-ID')}</td>
+      <td class="py-1.5 text-right">100,00 %</td>
+    </tr>
+  `;
+}
+
+function renderEsbSalesComposition(activeTx) {
+  const palette = ['#1f1629', '#b89f8d', '#b8370b', '#2f8f6b', '#2563eb', '#d97706'];
+  const catPalette = ['#3d8f6b', '#e2e8f0', '#7c3aed', '#1e3a5f'];
+
+  // 1. Per jam
+  const hourMap = {};
+  const catMap = { Food: 0, Drink: 0, Snack: 0, Others: 0 };
+
+  (activeTx || []).forEach(tx => {
+    const txTotal = Number(tx.netTotal ?? tx.total ?? 0);
+    const hr = normalizeHourKey(tx);
+    hourMap[hr] = (hourMap[hr] || 0) + txTotal;
+
+    if (Array.isArray(tx.items) && tx.items.length) {
+      tx.items.forEach(it => {
+        const bucket = normalizeCategoryBucket(it.category || it.kategori);
+        const sub = Number(it.subtotal ?? (Number(it.price || 0) * Number(it.qty || 1)) ?? 0);
+        catMap[bucket] += sub;
+      });
+    } else {
+      const bucket = normalizeCategoryBucket(tx.category || tx.kategori);
+      catMap[bucket] += txTotal;
+    }
+  });
+
+  const hourRows = Object.entries(hourMap).sort((a, b) => a[0].localeCompare(b[0]));
+  const hourTotal = hourRows.reduce((s, [, v]) => s + v, 0);
+
+  const catRows = Object.entries(catMap);
+  const catTotal = catRows.reduce((s, [, v]) => s + v, 0);
+
+  renderCompositionTable('esb-time-tbody', hourRows, palette, hourTotal);
+  renderCompositionTable('esb-cat-tbody', catRows, catPalette, catTotal);
+
+  const timeCanvas = document.getElementById('esb-time-donut');
+  const catCanvas = document.getElementById('esb-cat-donut');
+  if (timeCanvas) drawDonutFallback(timeCanvas, hourRows.map(r => r[0]), hourRows.map(r => r[1]), palette);
+  if (catCanvas) drawDonutFallback(catCanvas, catRows.map(r => r[0]), catRows.map(r => r[1]), catPalette);
+}
 
   const st = getSejoliState();
   const allTx = Array.isArray(st.transactions)
@@ -1070,8 +1209,8 @@ function renderEsbLiveView() {
     { label: 'GROSS SALES', val: formatIdr(grossSales), color: 'bg-teal-600', icon: 'banknote' },
     { label: 'PENDING NET SALES', val: formatIdr(pendingNetSales), color: 'bg-emerald-600', icon: 'hourglass' },
     { label: 'REMOVED / DELETED ITEM', val: formatIdr(removedItemTotal), color: 'bg-orange-500', icon: 'ban' },
-    { label: 'NON SALES TRANSACTION', val: String(nonSalesCount), color: 'bg-orange-500', icon: 'gift', arrow: true },
-    { label: 'CANCELLED OR VOID SALES', val: formatIdr(cancelledSales), color: 'bg-orange-500', icon: 'ban', arrow: true },
+    { label: 'NON SALES TRANSACTION', val: String(nonSalesCount), color: 'bg-orange-500', icon: 'gift' },
+    { label: 'CANCELLED OR VOID SALES', val: formatIdr(cancelledSales), color: 'bg-orange-500', icon: 'ban' },
     { label: 'PAX TOTAL', val: String(paxTotal), color: 'bg-blue-700', icon: 'users' },
     { label: 'AVERAGE NET SALES PER PAX', val: formatIdr(avgPerPax), color: 'bg-blue-700', icon: 'banknote' },
     { label: 'NUMBER OF BILL', val: String(billCount), color: 'bg-amber-500', icon: 'file-text' },
