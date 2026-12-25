@@ -3660,5 +3660,209 @@ document.addEventListener('DOMContentLoaded', () => {
 })();
 /* SELESAI: INJECT BOM SCM KE MODAL EDIT MENU */
 </script>
+/* MULAI: TOMBOL BOM PER BARIS MASTER MENU */
+(() => {
+  if (window.__sejoliBomRowBtnReady) return;
+  window.__sejoliBomRowBtnReady = true;
+
+  const BOM_KEY = 'sejoli_menu_bom_scm_v4';
+  const CAT_KEY = 'sejoli_bahan_catalog_v4';
+  const rp = n => 'Rp ' + Math.round(Number(n || 0)).toLocaleString('id-ID');
+  const norm = s => String(s || '').trim().toLowerCase();
+
+  const readJson = (k, fb) => {
+    try { return JSON.parse(localStorage.getItem(k) || 'null') ?? fb; } catch (_) { return fb; }
+  };
+  const writeJson = (k, v) => {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {}
+  };
+
+  function attachBomButtons() {
+    document.querySelectorAll('table tbody tr').forEach(tr => {
+      if (tr.querySelector('.sejoli-btn-bom')) return;
+      const editBtn = [...tr.querySelectorAll('button')].find(b => /edit/i.test((b.textContent || '').trim()));
+      if (!editBtn || !editBtn.parentElement) return;
+
+      const menuName = (tr.cells?.[0]?.textContent || '').trim();
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = 'BOM';
+      btn.className = 'sejoli-btn-bom ml-1.5 px-2.5 py-1 rounded bg-[#1f3a52] text-white text-xs font-semibold hover:bg-[#162a3c]';
+      btn.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openScmBomForRow(tr, menuName);
+      };
+      editBtn.parentElement.appendChild(btn);
+    });
+  }
+
+  function calcSub(r) {
+    const used = Number(r.usedQty || 0);
+    const packQty = Number(r.packQty || 0);
+    const packPrice = Number(r.packPrice || 0);
+    if (!used || !packQty || !packPrice) return 0;
+    return (used / packQty) * packPrice;
+  }
+
+  function openScmBomForRow(tr, menuName) {
+    const key = norm(menuName);
+    const map = readJson(BOM_KEY, {});
+    const saved = map[key] || { portions: 1, addPct: 10, rows: [{ ingredient: '', usedQty: 0, unit: 'g', packPrice: 0, packQty: 1000 }] };
+    let draft = JSON.parse(JSON.stringify(saved));
+
+    let modal = document.getElementById('sejoli-scm-standalone-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'sejoli-scm-standalone-modal';
+      modal.className = 'fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4';
+      modal.innerHTML = `
+        <div class="bg-white text-slate-800 rounded-xl shadow-2xl w-full max-w-4xl overflow-hidden">
+          <div class="px-5 py-3.5 bg-[#1f3a52] text-white flex items-center justify-between">
+            <h3 id="scm-m-title" class="font-bold text-base">BOM / Resep</h3>
+            <button type="button" id="scm-m-close" class="text-2xl leading-none">&times;</button>
+          </div>
+          <div class="p-4 space-y-3 max-h-[75vh] overflow-y-auto text-xs">
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="scm-m-add" class="px-3 py-1.5 rounded bg-teal-700 text-white font-semibold">+ Tambah Bahan</button>
+              <button type="button" id="scm-m-csv" class="px-3 py-1.5 rounded bg-slate-200 text-slate-800 font-semibold">Unduh Template CSV</button>
+            </div>
+            <div class="overflow-x-auto border rounded-lg">
+              <table class="w-full">
+                <thead class="bg-[#dce6f1]">
+                  <tr>
+                    <th class="p-2 text-left">Bahan</th>
+                    <th class="p-2 text-right w-24">Used</th>
+                    <th class="p-2 text-center w-16">Unit</th>
+                    <th class="p-2 text-right w-28">Harga Paket</th>
+                    <th class="p-2 text-right w-24">Isi Paket</th>
+                    <th class="p-2 text-right w-28">Kisaran</th>
+                    <th class="p-2 w-10"></th>
+                  </tr>
+                </thead>
+                <tbody id="scm-m-tbody" class="divide-y"></tbody>
+              </table>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-50 border rounded-lg p-3">
+              <div class="flex gap-3">
+                <label>Porsi <input id="scm-m-portions" type="number" min="1" class="w-16 border rounded px-1.5 py-0.5 bg-white" /></label>
+                <label>Add Cost % <input id="scm-m-addpct" type="number" min="0" class="w-16 border rounded px-1.5 py-0.5 bg-white" /></label>
+              </div>
+              <div>HPP / Porsi: <strong id="scm-m-hpp" class="text-sm text-teal-700">Rp 0</strong></div>
+            </div>
+          </div>
+          <div class="px-5 py-3 bg-slate-100 border-t flex justify-end gap-2">
+            <button type="button" id="scm-m-cancel" class="px-4 py-1.5 rounded border text-sm">Batal</button>
+            <button type="button" id="scm-m-save" class="px-4 py-1.5 rounded bg-red-700 text-white text-sm font-semibold">Simpan BOM</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+    }
+
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    document.getElementById('scm-m-title').textContent = `BOM / Resep — ${menuName}`;
+    document.getElementById('scm-m-portions').value = draft.portions || 1;
+    document.getElementById('scm-m-addpct').value = draft.addPct ?? 10;
+
+    const paint = () => {
+      const cat = readJson(CAT_KEY, []);
+      const tbody = document.getElementById('scm-m-tbody');
+      tbody.innerHTML = draft.rows.map((r, i) => `
+        <tr>
+          <td class="p-1"><input data-i="${i}" data-f="ingredient" value="${(r.ingredient || '').replace(/"/g, '&quot;')}" placeholder="Contoh: Garam" class="m-in w-full border rounded px-2 py-1" /></td>
+          <td class="p-1"><input type="number" step="any" data-i="${i}" data-f="usedQty" value="${r.usedQty ?? 0}" class="m-in w-full border rounded px-1.5 py-1 text-right" /></td>
+          <td class="p-1"><input data-i="${i}" data-f="unit" value="${r.unit || 'g'}" class="m-in w-full border rounded px-1 py-1 text-center" /></td>
+          <td class="p-1"><input type="number" step="any" data-i="${i}" data-f="packPrice" value="${r.packPrice ?? 0}" class="m-in w-full border rounded px-1.5 py-1 text-right" /></td>
+          <td class="p-1"><input type="number" step="any" data-i="${i}" data-f="packQty" value="${r.packQty ?? 1000}" class="m-in w-full border rounded px-1.5 py-1 text-right" /></td>
+          <td class="p-1 text-right font-semibold text-teal-700">${rp(calcSub(r))}</td>
+          <td class="p-1 text-center"><button type="button" data-d="${i}" class="m-del text-red-600 font-bold">&times;</button></td>
+        </tr>
+      `).join('');
+
+      const raw = draft.rows.reduce((s, r) => s + calcSub(r), 0);
+      const addPct = Number(document.getElementById('scm-m-addpct').value || 0);
+      const portions = Math.max(1, Number(document.getElementById('scm-m-portions').value || 1));
+      const hpp = Math.round((raw * (1 + addPct / 100)) / portions);
+      document.getElementById('scm-m-hpp').textContent = rp(hpp);
+
+      tbody.querySelectorAll('.m-in').forEach(inp => {
+        inp.oninput = () => {
+          const i = Number(inp.dataset.i);
+          const f = inp.dataset.f;
+          draft.rows[i][f] = ['usedQty', 'packPrice', 'packQty'].includes(f) ? Number(inp.value || 0) : inp.value;
+          if (f === 'ingredient') {
+            const match = cat.find(c => norm(c.name) === norm(inp.value));
+            if (match) {
+              draft.rows[i].unit = match.unit;
+              draft.rows[i].packPrice = match.packPrice;
+              draft.rows[i].packQty = match.packQty;
+            }
+          }
+          paint();
+        };
+      });
+      tbody.querySelectorAll('.m-del').forEach(b => {
+        b.onclick = () => { draft.rows.splice(Number(b.dataset.d), 1); paint(); };
+      });
+    };
+
+    document.getElementById('scm-m-add').onclick = () => {
+      draft.rows.push({ ingredient: '', usedQty: 0, unit: 'g', packPrice: 0, packQty: 1000 });
+      paint();
+    };
+    document.getElementById('scm-m-portions').oninput = paint;
+    document.getElementById('scm-m-addpct').oninput = paint;
+    document.getElementById('scm-m-csv').onclick = () => {
+      const blob = new Blob(['ingredient,usedQty,unit,packPrice,packQty\nGaram,15,g,87500,1000\n'], { type: 'text/csv' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'template-bom.csv';
+      a.click();
+    };
+
+    const close = () => { modal.classList.add('hidden'); modal.classList.remove('flex'); };
+    document.getElementById('scm-m-close').onclick = close;
+    document.getElementById('scm-m-cancel').onclick = close;
+    document.getElementById('scm-m-save').onclick = () => {
+      draft.portions = Math.max(1, Number(document.getElementById('scm-m-portions').value || 1));
+      draft.addPct = Number(document.getElementById('scm-m-addpct').value || 0);
+      const raw = draft.rows.reduce((s, r) => s + calcSub(r), 0);
+      const hpp = Math.round((raw * (1 + draft.addPct / 100)) / draft.portions);
+
+      map[key] = draft;
+      writeJson(BOM_KEY, map);
+
+      const cat = readJson(CAT_KEY, []);
+      draft.rows.forEach(r => {
+        if (!norm(r.ingredient) || Number(r.packPrice || 0) <= 0) return;
+        const idx = cat.findIndex(c => norm(c.name) === norm(r.ingredient));
+        const item = { name: r.ingredient, unit: r.unit || 'g', packPrice: Number(r.packPrice), packQty: Number(r.packQty || 1000) };
+        if (idx >= 0) cat[idx] = item; else cat.push(item);
+      });
+      writeJson(CAT_KEY, cat);
+
+      // Update kolom HPP BOM di baris tabel yang sedang dibuka
+      const hppCell = tr.cells?.[2];
+      if (hppCell) hppCell.textContent = rp(hpp);
+
+      // Sinkronkan juga ke stateV2 / appState jika ada
+      [window.stateV2?.menus, window.appState?.menus].filter(Array.isArray).forEach(arr => {
+        const m = arr.find(x => norm(x?.name || x?.nama) === key);
+        if (m) { m.hppBom = hpp; m.bomCost = hpp; m.bom = draft.rows; }
+      });
+      if (typeof window.saveV2 === 'function') window.saveV2();
+      close();
+    };
+
+    paint();
+  }
+
+  attachBomButtons();
+  new MutationObserver(attachBomButtons).observe(document.body, { childList: true, subtree: true });
+})();
+/* SELESAI: TOMBOL BOM PER BARIS MASTER MENU */
+</script>
 </body>
 </html>
