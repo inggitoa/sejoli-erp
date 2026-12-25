@@ -2777,7 +2777,17 @@ function resetEsbToToday() {
 function drawDonutFallback(canvas, labels, values, colors) {
   if (!canvas || !canvas.parentElement) return;
   const parent = canvas.parentElement;
-  const total = values.reduce((a, b) => a + Number(b || 0), 0);
+  let host = parent.querySelector('[data-esb-donut-svg="1"]');
+  if (!host) {
+    host = document.createElement('div');
+    host.setAttribute('data-esb-donut-svg', '1');
+    host.className = 'flex items-center justify-center';
+    canvas.style.display = 'none';
+    parent.appendChild(host);
+  }
+
+  const nums = (values || []).map(v => Math.max(0, Number(v || 0)));
+  const total = nums.reduce((a, b) => a + b, 0);
   const size = 210;
   const r = 72;
   const circ = 2 * Math.PI * r;
@@ -2785,15 +2795,15 @@ function drawDonutFallback(canvas, labels, values, colors) {
 
   const slices = total === 0
     ? `<circle cx="105" cy="105" r="${r}" fill="none" stroke="#e2e8f0" stroke-width="34"/>`
-    : values.map((v, i) => {
-        const num = Number(v || 0);
+    : nums.map((num, i) => {
+        if (num <= 0) return '';
         const len = (num / total) * circ;
         const el = `<circle cx="105" cy="105" r="${r}" fill="none" stroke="${colors[i % colors.length]}" stroke-width="34" stroke-dasharray="${len} ${circ}" stroke-dashoffset="${-offset}" transform="rotate(-90 105 105)"/>`;
         offset += len;
         return el;
       }).join('');
 
-  parent.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 210 210" aria-label="${(labels || []).join(', ')}">${slices}</svg>`;
+  host.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 210 210" aria-label="${(labels || []).join(', ')}">${slices}</svg>`;
 }
 
 function renderCompositionTable(tbodyId, rows, colors, total, extraLabel = 'Total') {
@@ -2968,6 +2978,11 @@ function renderEsbLiveView() {
 document.addEventListener('DOMContentLoaded', () => {
   setTimeout(renderEsbLiveView, 250);
 });
+setInterval(() => {
+  if (document.getElementById('esb-time-tbody') && typeof renderEsbLiveView === 'function') {
+    renderEsbLiveView();
+  }
+}, 2000);
 /* SELESAI: ESB LIVE VIEW JS */
     
 </script>
