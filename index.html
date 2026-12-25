@@ -1581,6 +1581,204 @@
             if (getCloudUrl() && !stateV2.isOffline) pullFromCloud();
             setInterval(() => { if (getCloudUrl() && !stateV2.isOffline) pullFromCloud(); }, 20000);
         });
+    <!-- Modal Tambah Menu Baru (Wajib BOM dulu) -->
+<div id="add-menu-bom-modal" class="fixed inset-0 bg-[#2B1E1A]/60 z-50 hidden items-center justify-center p-3">
+    <form onsubmit="submitNewMenuWithBom(event)" class="bg-white text-slate-800 rounded-2xl shadow-2xl w-full max-w-4xl overflow-hidden border border-[#EFE5D5]">
+        <div class="px-5 py-3.5 bg-[#B80F0A] text-white flex items-center justify-between">
+            <div>
+                <div class="text-[11px] uppercase tracking-wider text-[#F7C643] font-semibold">Langkah 1: Hitung BOM &rarr; Langkah 2: Harga Jual</div>
+                <h3 class="text-lg font-bold">Tambah Menu Baru</h3>
+            </div>
+            <button type="button" onclick="closeAddMenuBomModal()" class="text-2xl leading-none">&times;</button>
+        </div>
+        <div class="p-4 space-y-4 max-h-[78vh] overflow-y-auto text-xs">
+            <div class="flex items-center justify-between gap-2">
+                <span class="font-bold text-[#2B1E1A]">1. Tabel BOM / Resep (Wajib minimal 1 bahan &amp; Used &gt; 0)</span>
+                <button type="button" onclick="addNewMenuBomRow()" class="px-3 py-1.5 rounded-lg bg-[#1f3a52] text-white font-semibold">+ Tambah Bahan</button>
+            </div>
+            <div class="overflow-x-auto border rounded-xl">
+                <table class="w-full">
+                    <thead class="bg-[#dce6f1]">
+                        <tr>
+                            <th class="p-2 text-left">Ingredients</th>
+                            <th class="p-2 text-right w-24">Used</th>
+                            <th class="p-2 text-center w-16">Unit</th>
+                            <th class="p-2 text-right w-28">Harga Paket</th>
+                            <th class="p-2 text-right w-24">Pack Qty</th>
+                            <th class="p-2 text-right w-28">Kisaran</th>
+                            <th class="p-2 w-10"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="new-menu-bom-tbody" class="divide-y"></tbody>
+                </table>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-[#FAF5EC] p-3 rounded-xl border border-[#EFE5D5]">
+                <label>Porsi <input id="new-menu-portions" type="number" min="1" value="1" oninput="recalcNewMenuBom()" class="mt-1 w-full border rounded px-2 py-1 bg-white"></label>
+                <label>Add Cost % <input id="new-menu-add-pct" type="number" min="0" value="10" oninput="recalcNewMenuBom()" class="mt-1 w-full border rounded px-2 py-1 bg-white"></label>
+                <div><div class="text-[#7D665E]">Total Bahan</div><div id="new-menu-raw-total" class="font-bold text-sm mt-1">Rp 0</div></div>
+                <div><div class="text-[#7D665E]">HPP / Porsi</div><div id="new-menu-hpp" class="font-extrabold text-base text-teal-700 mt-0.5">Rp 0</div></div>
+            </div>
+
+            <div class="border-t pt-3 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label class="sm:col-span-2 font-semibold">Nama Menu *
+                    <input id="new-menu-name" type="text" required placeholder="Contoh: Matcha Latte Sejoli" class="mt-1 w-full border border-[#DFD2BE] rounded-xl px-3 py-2 font-normal">
+                </label>
+                <label class="font-semibold">Kategori *
+                    <select id="new-menu-cat" class="mt-1 w-full border border-[#DFD2BE] rounded-xl px-3 py-2 bg-white font-normal">
+                        <option value="Makanan Berat">Makanan Berat</option>
+                        <option value="Kopi & Minuman">Kopi & Minuman</option>
+                        <option value="Snack & Dessert">Snack & Dessert</option>
+                        <option value="Extra & Kemasan">Extra & Kemasan</option>
+                    </select>
+                </label>
+                <label class="font-semibold">Harga Jual (Rp) *
+                    <input id="new-menu-price" type="number" required min="1" step="any" oninput="recalcNewMenuBom()" placeholder="24000" class="mt-1 w-full border border-[#DFD2BE] rounded-xl px-3 py-2 font-normal">
+                </label>
+                <div class="sm:col-span-2 p-2.5 rounded-xl bg-[#FAF5EC] border border-[#EFE5D5] flex items-center justify-between">
+                    <span class="text-[#6E5850]">Estimasi Gross Margin:</span>
+                    <strong id="new-menu-margin-preview" class="text-[#B80F0A]">0% (Rp 0)</strong>
+                </div>
+            </div>
+        </div>
+        <div class="px-5 py-3 bg-slate-100 border-t flex justify-end gap-2">
+            <button type="button" onclick="closeAddMenuBomModal()" class="px-4 py-2 rounded-xl border text-xs font-bold">Batal</button>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-[#B80F0A] text-white text-xs font-bold">Simpan Menu Baru</button>
+        </div>
+    </form>
+</div>
+
+<script>
+let newMenuBomRows = [];
+
+function openAddMenuBomModal() {
+    newMenuBomRows = [{ ingredient: stateV2.ingredients[0]?.name || '', usedQty: 0, unit: stateV2.ingredients[0]?.unit || 'g', packPrice: (stateV2.ingredients[0]?.unitCost || 0) * 1000, packQty: 1000 }];
+    document.getElementById('new-menu-name').value = '';
+    document.getElementById('new-menu-price').value = '';
+    document.getElementById('new-menu-portions').value = 1;
+    document.getElementById('new-menu-add-pct').value = 10;
+    renderNewMenuBomRows();
+    document.getElementById('add-menu-bom-modal').classList.replace('hidden', 'flex');
+}
+function closeAddMenuBomModal() { document.getElementById('add-menu-bom-modal').classList.replace('flex', 'hidden'); }
+function addNewMenuBomRow() { newMenuBomRows.push({ ingredient: '', usedQty: 0, unit: 'g', packPrice: 0, packQty: 1000 }); renderNewMenuBomRows(); }
+
+function renderNewMenuBomRows() {
+    const tbody = document.getElementById('new-menu-bom-tbody');
+    if (!tbody) return;
+    tbody.innerHTML = newMenuBomRows.map((r, i) => `
+        <tr>
+            <td class="p-1.5"><input list="scm-catalog-list" value="${(r.ingredient||'').replace(/"/g,'&quot;')}" oninput="onNewMenuBomInput(${i},'ingredient',this.value)" class="w-full border rounded px-2 py-1"></td>
+            <td class="p-1.5"><input type="number" step="any" min="0" value="${r.usedQty??0}" oninput="onNewMenuBomInput(${i},'usedQty',this.value)" class="w-full border rounded px-1.5 py-1 text-right"></td>
+            <td class="p-1.5"><input value="${r.unit||'g'}" oninput="onNewMenuBomInput(${i},'unit',this.value)" class="w-full border rounded px-1 py-1 text-center"></td>
+            <td class="p-1.5"><input type="number" step="any" min="0" value="${r.packPrice??0}" oninput="onNewMenuBomInput(${i},'packPrice',this.value)" class="w-full border rounded px-1.5 py-1 text-right"></td>
+            <td class="p-1.5"><input type="number" step="any" min="1" value="${r.packQty??1000}" oninput="onNewMenuBomInput(${i},'packQty',this.value)" class="w-full border rounded px-1.5 py-1 text-right"></td>
+            <td class="p-1.5 text-right font-semibold text-teal-700">${formatRp(calcScmRow(r))}</td>
+            <td class="p-1.5 text-center"><button type="button" onclick="newMenuBomRows.splice(${i},1);renderNewMenuBomRows();" class="text-red-600 font-bold">&times;</button></td>
+        </tr>
+    `).join('');
+    recalcNewMenuBom();
+}
+
+function onNewMenuBomInput(i, f, v) {
+    newMenuBomRows[i][f] = ['usedQty','packPrice','packQty'].includes(f) ? Number(v || 0) : v;
+    if (f === 'ingredient') {
+        const ing = stateV2.ingredients.find(x => x.name.toLowerCase() === String(v).trim().toLowerCase());
+        if (ing) { newMenuBomRows[i].unit = ing.unit; newMenuBomRows[i].packPrice = ing.unitCost * 1000; newMenuBomRows[i].packQty = 1000; renderNewMenuBomRows(); return; }
+    }
+    recalcNewMenuBom();
+}
+
+function recalcNewMenuBom() {
+    const raw = newMenuBomRows.reduce((s, r) => s + calcScmRow(r), 0);
+    const portions = Math.max(1, Number(document.getElementById('new-menu-portions')?.value || 1));
+    const addPct = Number(document.getElementById('new-menu-add-pct')?.value || 0);
+    const hpp = Math.round((raw * (1 + addPct / 100)) / portions);
+    const price = Number(document.getElementById('new-menu-price')?.value || 0);
+    const profit = price - hpp;
+    const margin = price > 0 ? ((profit / price) * 100).toFixed(1) : '0.0';
+    document.getElementById('new-menu-raw-total').textContent = formatRp(raw);
+    document.getElementById('new-menu-hpp').textContent = formatRp(hpp);
+    document.getElementById('new-menu-margin-preview').textContent = `${margin}% (${formatRp(profit)})`;
+    return { hpp, portions, addPct };
+}
+
+function submitNewMenuWithBom(e) {
+    e.preventDefault();
+    const validRows = newMenuBomRows.filter(r => (r.ingredient || '').trim() && Number(r.usedQty) > 0 && Number(r.packQty) > 0 && Number(r.packPrice) > 0);
+    if (!validRows.length) return showToast('Wajib isi tabel BOM (bahan, Used > 0, Harga Paket, Pack Qty) dulu!', 'error');
+
+    const name = document.getElementById('new-menu-name').value.trim();
+    const category = document.getElementById('new-menu-cat').value;
+    const price = Number(document.getElementById('new-menu-price').value) || 0;
+    if (!name || price <= 0) return showToast('Nama menu dan harga jual wajib diisi!', 'warning');
+
+    const { hpp, portions, addPct } = recalcNewMenuBom();
+    const id = 'MNU-' + String(Date.now()).slice(-4);
+    const bomRefs = validRows.map(r => {
+        const match = stateV2.ingredients.find(i => i.name.toLowerCase() === r.ingredient.trim().toLowerCase());
+        return match ? { ingredientId: match.id, qty: Number(r.usedQty) } : null;
+    }).filter(Boolean);
+
+    stateV2.menus.unshift({ id, name, category, price, hppBom: hpp, isSoldOut: false, bom: bomRefs });
+    const bomMap = loadBomMap();
+    bomMap[id] = { portions, addPct, rows: validRows };
+    saveBomMap(bomMap);
+
+    addAudit('ADD_MENU_BOM', `${id} - ${name} (HPP ${formatRp(hpp)}, Jual ${formatRp(price)})`);
+    saveV2();
+    closeAddMenuBomModal();
+    renderAllV2();
+    showToast(`Menu "${name}" berhasil ditambahkan.`);
+}
+
+function deleteMenuItem(menuId) {
+    const m = stateV2.menus.find(x => x.id === menuId);
+    if (!m) return;
+    if (!confirm(`Hapus menu "${m.name}" yang sudah tidak dijual? Riwayat transaksi lama tetap aman.`)) return;
+    stateV2.menus = stateV2.menus.filter(x => x.id !== menuId);
+    const bomMap = loadBomMap();
+    delete bomMap[menuId];
+    saveBomMap(bomMap);
+    addAudit('DELETE_MENU', `${menuId} - ${m.name}`);
+    saveV2();
+    renderAllV2();
+    showToast(`Menu "${m.name}" dihapus.`);
+}
+
+// Enhance Master Menu header & rows (idempotent)
+const _origRenderBackOfficeModules = renderBackOfficeModules;
+renderBackOfficeModules = function () {
+    _origRenderBackOfficeModules();
+    const header = document.querySelector('#master-sub-menus > div.p-5');
+    if (header && !document.getElementById('btn-add-menu-bom')) {
+        header.classList.add('flex', 'flex-wrap', 'items-center', 'justify-between', 'gap-2');
+        const btn = document.createElement('button');
+        btn.id = 'btn-add-menu-bom';
+        btn.type = 'button';
+        btn.onclick = openAddMenuBomModal;
+        btn.className = 'px-4 py-2 rounded-xl bg-[#B80F0A] hover:bg-[#8F0A06] text-white text-xs font-bold flex items-center gap-1.5';
+        btn.textContent = '+ Tambah Menu';
+        header.appendChild(btn);
+    }
+    const dl = document.getElementById('scm-catalog-list');
+    if (dl) dl.innerHTML = stateV2.ingredients.map(i => `<option value="${i.name}"></option>`).join('');
+    const tbody = document.getElementById('master-menu-tbody');
+    if (tbody) {
+        Array.from(tbody.querySelectorAll('tr')).forEach((tr, idx) => {
+            const m = stateV2.menus[idx];
+            const lastTd = tr.lastElementChild;
+            if (m && lastTd && !lastTd.querySelector('.btn-del-menu')) {
+                const del = document.createElement('button');
+                del.type = 'button';
+                del.className = 'btn-del-menu px-2.5 py-1 rounded-lg bg-rose-50 text-[#B80F0A] border border-rose-200 text-[10px] font-bold';
+                del.textContent = 'Hapus';
+                del.onclick = () => deleteMenuItem(m.id);
+                lastTd.appendChild(del);
+            }
+        });
+    }
+};
+renderAllV2();
     </script>
 </body>
 </html>
