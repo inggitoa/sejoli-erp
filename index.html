@@ -2251,5 +2251,319 @@ renderAllV2();
     });
 })();
     </script>
+<script>
+(function () {
+    const SUPPLIER_DB_KEY = 'sejoli_supplier_db_v1';
+
+    function todayStr() {
+        return typeof TODAY_KEY === 'function'
+            ? TODAY_KEY()
+            : new Date().toISOString().slice(0, 10);
+    }
+
+    function ensureProcurementState() {
+        if (!Array.isArray(stateV2.supplierDatabase)) {
+            let saved = [];
+            try { saved = JSON.parse(localStorage.getItem(SUPPLIER_DB_KEY) || '[]'); } catch (_) {}
+            const fromIng = (stateV2.ingredients || []).map(i => i.supplier).filter(Boolean);
+            const fromProc = (stateV2.procurements || []).map(p => p.supplier).filter(Boolean);
+            stateV2.supplierDatabase = Array.from(new Set([
+                'Shopee Official',
+                'Agen Bahan Kue Bandung',
+                'Supplier Beras Lembang',
+                ...saved,
+                ...fromIng,
+                ...fromProc
+            ]));
+        }
+        (stateV2.procurements || []).forEach(p => {
+            if (!p.purchaseDate) p.purchaseDate = todayStr();
+            if (!p.invoiceNo) p.invoiceNo = '-';
+            if (!p.dueDate) p.dueDate = p.purchaseDate;
+            if (!p.paymentStatus) p.paymentStatus = 'LUNAS';
+            if (p.paymentStatus === 'LUNAS' && !p.paymentDate) p.paymentDate = p.purchaseDate;
+            if (!p.supplier) p.supplier = '-';
+        });
+    }
+
+    function saveSupplierDb() {
+        try {
+            localStorage.setItem(SUPPLIER_DB_KEY, JSON.stringify(stateV2.supplierDatabase || []));
+        } catch (_) {}
+    }
+
+    function calcLeadTimeDays(p) {
+        const start = p.purchaseDate;
+        const end = p.paymentStatus === 'LUNAS' ? (p.paymentDate || p.dueDate) : p.dueDate;
+        if (!start || !end) return '-';
+        const d1 = new Date(start + 'T00:00:00');
+        const d2 = new Date(end + 'T00:00:00');
+        if (isNaN(d1) || isNaN(d2)) return '-';
+        const diff = Math.round((d2 - d1) / 86400000);
+        return diff >= 0 ? `${diff} hari` : `${diff} hari`;
+    }
+
+    function findSimilarSuppliers(query) {
+        const q = String(query || '').trim().toLowerCase();
+        const db = stateV2.supplierDatabase || [];
+        if (!q) return db.slice(0, 6);
+        const tokens = q.split(/\s+/).filter(Boolean);
+        return db
+            .map(name => {
+                const low = name.toLowerCase();
+                let score = 0;
+                if (low === q) score += 100;
+                if (low.startsWith(q)) score += 60;
+                if (low.includes(q)) score += 40;
+                tokens.forEach(t => { if (low.includes(t)) score += 15; });
+                return { name, score };
+            })
+            .filter(x => x.score > 0)
+            .sort((a, b) => b.score - a.score)
+            .slice(0, 6)
+            .map(x => x.name);
+    }
+
+    function renderSupplierSuggestions() {
+        const input = document.getElementById('proc-supplier');
+        const box = document.getElementById('proc-supplier-suggestions');
+        const dl = document.getElementById('proc-supplier-datalist');
+        if (!input || !box) return;
+
+        ensureProcurementState();
+        if (dl) {
+            dl.innerHTML = stateV2.supplierDatabase.map(s => `<option value="${s.replace(/"/g, '&quot;')}"></option>`).join('');
+        }
+
+        const matches = findSimilarSuppliers(input.value);
+        const exactExists = stateV2.supplierDatabase.some(s => s.toLowerCase() === input.value.trim().toLowerCase());
+        if (!input.value.trim() && !matches.length) {
+            box.classList.add('hidden');
+            return;
+        }
+
+        const chips = matches.map(name => `
+            <button type="button" onclick="selectProcSupplier('${name.replace(/'/g, "\\'")}')"
+                class="px-2 py-1 rounded-lg bg-[#FAF5EC] hover:bg-[#F7C643]/30 border border-[#DFD2BE] text-[11px] font-semibold text-[#2B1E1A]">
+                ${name}
+            </button>
+        `).join('');
+
+        const note = input.value.trim() && !exactExists
+            ? `<span class="text-[10px] text-emerald-700 font-semibold">Supplier baru — akan disimpan ke database</span>`
+            : '';
+
+        box.innerHTML = `${chips}${note}`;
+        box.classList.toggle('hidden', !chips && !note);
+    }
+
+    window.selectProcSupplier = function (name) {
+        const input = document.getElementById('proc-supplier');
+        if (input) input.value = name;
+        renderSupplierSuggestions();
+    };
+
+    function upgradeProcurementUI() {
+        const sec = document.getElementById('tab-procurement');
+        if (!sec) return;
+        ensureProcurementState();
+
+        const form = sec.querySelector('form');
+        const procIng = document.getElementById('proc-ing');
+        const submitBtn = form?.querySelector('button[type="submit"]');
+
+        if (form && procIng && submitBtn && !document.getElementById('proc-supplier')) {
+            const extra = document.createElement('div');
+            extra.id = 'proc-extra-fields';
+            extra.className = 'space-y-2.5';
+            extra.innerHTML = `
+                <div>
+                    <label class="block text-[11px] font-bold text-[#4A3832] mb-1">Supplier (Autocomplete / Bebas Input)</label>
+                    <input type="text" id="proc-supplier" list="proc-supplier-datalist" autocomplete="off"
+                        oninput="renderSupplierSuggestions()" onfocus="renderSupplierSuggestions()"
+                        placeholder="Ketik nama supplier / Shopee..."
+                        class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] text-xs outline-none">
+                    <datalist id="proc-supplier-datalist"></datalist>
+                    <div id="proc-supplier-suggestions" class="hidden flex-wrap items-center gap-1.5 mt-1.5"></div>
+                </div>
+                <div>
+                    <label class="block text-[11px] font-bold text-[#4A3832] mb-1">Tanggal Belanja</label>
+                    <input type="date" id="proc-date" required class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] text-xs outline-none">
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-[11px] font-bold text-[#4A3832] mb-1">No. Invoice</label>
+                        <input type="text" id="proc-invoice" placeholder="INV-001" class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] text-xs outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-[#4A3832] mb-1">Jatuh Tempo</label>
+                        <input type="date" id="proc-due-date" class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] text-xs outline-none">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-[11px] font-bold text-[#4A3832] mb-1">Status Bayar</label>
+                        <select id="proc-pay-status" onchange="toggleProcPayDate()" class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] text-xs bg-white outline-none">
+                            <option value="BELUM_LUNAS">Belum Lunas</option>
+                            <option value="LUNAS">Lunas</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-bold text-[#4A3832] mb-1">Tgl Pembayaran</label>
+                        <input type="date" id="proc-pay-date" disabled class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] text-xs outline-none bg-[#FAF5EC]">
+                    </div>
+                </div>
+            `;
+            procIng.insertAdjacentElement('afterend', extra);
+
+            const t = todayStr();
+            document.getElementById('proc-date').value = t;
+            document.getElementById('proc-due-date').value = t;
+            renderSupplierSuggestions();
+        }
+
+        const table = sec.querySelector('table');
+        const theadRow = table?.querySelector('thead tr');
+        if (theadRow && !theadRow.dataset.procUpgraded) {
+            theadRow.dataset.procUpgraded = '1';
+            theadRow.innerHTML = `
+                <th class="p-3 text-left">ID</th>
+                <th class="p-3 text-left">Bahan</th>
+                <th class="p-3 text-left">Supplier</th>
+                <th class="p-3 text-left">Tgl Belanja</th>
+                <th class="p-3 text-left">No. Invoice</th>
+                <th class="p-3 text-left">Jatuh Tempo</th>
+                <th class="p-3 text-center">Lead Time</th>
+                <th class="p-3 text-left">Tgl Bayar</th>
+                <th class="p-3 text-right">Qty</th>
+                <th class="p-3 text-right">Total</th>
+                <th class="p-3 text-right">WAC Baru</th>
+                <th class="p-3 text-center">Status</th>
+            `;
+        }
+    }
+
+    window.toggleProcPayDate = function () {
+        const statusEl = document.getElementById('proc-pay-status');
+        const dateEl = document.getElementById('proc-pay-date');
+        if (!statusEl || !dateEl) return;
+        const isPaid = statusEl.value === 'LUNAS';
+        dateEl.disabled = !isPaid;
+        dateEl.classList.toggle('bg-[#FAF5EC]', !isPaid);
+        if (isPaid && !dateEl.value) dateEl.value = document.getElementById('proc-date')?.value || todayStr();
+        if (!isPaid) dateEl.value = '';
+    };
+
+    window.toggleProcurementPayment = function (procId) {
+        const p = (stateV2.procurements || []).find(x => x.id === procId);
+        if (!p) return;
+        if (p.paymentStatus === 'LUNAS') {
+            p.paymentStatus = 'BELUM_LUNAS';
+            p.paymentDate = '';
+        } else {
+            const picked = prompt('Tanggal pembayaran (YYYY-MM-DD):', todayStr());
+            if (picked === null) return;
+            p.paymentStatus = 'LUNAS';
+            p.paymentDate = (picked.trim() || todayStr());
+        }
+        if (typeof addAudit === 'function') addAudit('PROC_PAY_TOGGLE', `${p.id} -> ${p.paymentStatus}`);
+        saveV2();
+        renderProcurementTableV2();
+        if (typeof showToast === 'function') showToast(`Status ${p.id}: ${p.paymentStatus}`);
+    };
+
+    function renderProcurementTableV2() {
+        const tbody = document.getElementById('proc-tbody');
+        if (!tbody) return;
+        ensureProcurementState();
+        tbody.innerHTML = (stateV2.procurements || []).map(p => {
+            const isPaid = p.paymentStatus === 'LUNAS';
+            const badgeCls = isPaid
+                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                : 'bg-amber-100 text-amber-900 border-amber-300';
+            return `
+                <tr>
+                    <td class="p-3 font-mono">${p.id}</td>
+                    <td class="p-3 font-semibold">${p.ingredientId}</td>
+                    <td class="p-3">${p.supplier || '-'}</td>
+                    <td class="p-3 whitespace-nowrap">${p.purchaseDate || '-'}</td>
+                    <td class="p-3 font-mono">${p.invoiceNo || '-'}</td>
+                    <td class="p-3 whitespace-nowrap">${p.dueDate || '-'}</td>
+                    <td class="p-3 text-center whitespace-nowrap">${calcLeadTimeDays(p)}</td>
+                    <td class="p-3 whitespace-nowrap">${isPaid ? (p.paymentDate || '-') : '-'}</td>
+                    <td class="p-3 text-right">+${p.qty}</td>
+                    <td class="p-3 text-right">${formatRp(p.totalCost)}</td>
+                    <td class="p-3 text-right font-bold">${formatRp(p.newWac)}</td>
+                    <td class="p-3 text-center">
+                        <button type="button" onclick="toggleProcurementPayment('${p.id}')"
+                            class="px-2.5 py-1 rounded-full text-[10px] font-bold border cursor-pointer ${badgeCls}">
+                            ${isPaid ? 'Lunas' : 'Belum Lunas'}
+                        </button>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    }
+
+    const _origHandleProcurement = window.handleProcurement;
+    window.handleProcurement = function (e) {
+        upgradeProcurementUI();
+        const supplier = (document.getElementById('proc-supplier')?.value || '').trim() || 'Umum';
+        const purchaseDate = document.getElementById('proc-date')?.value || todayStr();
+        const invoiceNo = (document.getElementById('proc-invoice')?.value || '').trim() || '-';
+        const dueDate = document.getElementById('proc-due-date')?.value || purchaseDate;
+        const paymentStatus = document.getElementById('proc-pay-status')?.value || 'BELUM_LUNAS';
+        const paymentDate = paymentStatus === 'LUNAS'
+            ? (document.getElementById('proc-pay-date')?.value || purchaseDate)
+            : '';
+
+        const prevLen = (stateV2.procurements || []).length;
+        if (typeof _origHandleProcurement === 'function') _origHandleProcurement(e);
+
+        if ((stateV2.procurements || []).length > prevLen) {
+            const latest = stateV2.procurements[0];
+            latest.supplier = supplier;
+            latest.purchaseDate = purchaseDate;
+            latest.invoiceNo = invoiceNo;
+            latest.dueDate = dueDate;
+            latest.paymentStatus = paymentStatus;
+            latest.paymentDate = paymentDate;
+
+            const ing = (stateV2.ingredients || []).find(i => i.id === latest.ingredientId);
+            if (ing) ing.supplier = supplier;
+
+            ensureProcurementState();
+            if (!stateV2.supplierDatabase.some(s => s.toLowerCase() === supplier.toLowerCase())) {
+                stateV2.supplierDatabase.unshift(supplier);
+                saveSupplierDb();
+            }
+
+            saveV2();
+            const t = todayStr();
+            if (document.getElementById('proc-supplier')) document.getElementById('proc-supplier').value = '';
+            if (document.getElementById('proc-invoice')) document.getElementById('proc-invoice').value = '';
+            if (document.getElementById('proc-date')) document.getElementById('proc-date').value = t;
+            if (document.getElementById('proc-due-date')) document.getElementById('proc-due-date').value = t;
+            if (document.getElementById('proc-pay-status')) document.getElementById('proc-pay-status').value = 'BELUM_LUNAS';
+            toggleProcPayDate();
+            renderSupplierSuggestions();
+            renderProcurementTableV2();
+        }
+    };
+
+    const _origRenderBO = window.renderBackOfficeModules;
+    window.renderBackOfficeModules = function () {
+        upgradeProcurementUI();
+        if (typeof _origRenderBO === 'function') _origRenderBO();
+        renderSupplierSuggestions();
+        renderProcurementTableV2();
+    };
+
+    document.addEventListener('DOMContentLoaded', function () {
+        upgradeProcurementUI();
+        renderProcurementTableV2();
+    });
+})();
+    </script>
 </body>
 </html>
