@@ -3787,5 +3787,162 @@ renderAllV2();
     });
 })();
     </script>
+    <!-- Pop-up Sub-Channel Pembayaran (QRIS / EDC / Transfer) -->
+<div id="payment-channel-modal" class="fixed inset-0 bg-[#2B1E1A]/60 z-50 hidden items-center justify-center p-4">
+    <div class="bg-white w-full max-w-sm rounded-2xl border border-[#EFE5D5] shadow-2xl p-5 space-y-4 text-xs">
+        <div class="flex items-center justify-between border-b border-[#EFE5D5] pb-2.5">
+            <div>
+                <div class="text-[10px] uppercase tracking-wider font-bold text-[#B80F0A]">Pilih Channel</div>
+                <h3 id="pay-channel-title" class="font-extrabold text-base text-[#2B1E1A]">Metode Pembayaran</h3>
+            </div>
+            <button type="button" onclick="closePaymentChannelModal()" class="text-xl font-bold text-[#6E5850]">&times;</button>
+        </div>
+
+        <div id="pay-channel-options" class="space-y-2"></div>
+
+        <div class="grid grid-cols-2 gap-2 pt-1">
+            <button type="button" onclick="closePaymentChannelModal()" class="py-2.5 rounded-xl border border-[#DFD2BE] font-bold text-[#5C4740]">Batal</button>
+            <button type="button" id="pay-channel-apply-btn" onclick="applyPaymentChannelSelection()" disabled
+                class="py-2.5 rounded-xl bg-[#B80F0A] disabled:opacity-40 text-white font-extrabold">Apply</button>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    const CHANNEL_MAP = {
+        QRIS: {
+            title: 'Channel QRIS',
+            options: [
+                { code: 'QRIS_STATIS_MANDIRI', label: 'QRIS Statis Mandiri' },
+                { code: 'QRIS_DINAMIS_MANDIRI', label: 'QRIS Dinamis Mandiri' },
+                { code: 'QRIS_GOPAY', label: 'QRIS GoPay' }
+            ]
+        },
+        EDC: {
+            title: 'Channel Card / EDC',
+            options: [
+                { code: 'EDC_MANDIRI', label: 'Mandiri' },
+                { code: 'EDC_BCA', label: 'BCA' }
+            ]
+        },
+        TRANSFER: {
+            title: 'Channel Bank Transfer',
+            options: [
+                { code: 'TRF_MANDIRI', label: 'Mandiri' },
+                { code: 'TRF_BCA', label: 'BCA' }
+            ]
+        }
+    };
+
+    let pendingMethod = null;
+    let selectedChannel = null;
+
+    function openPaymentChannelModal(method) {
+        const cfg = CHANNEL_MAP[method];
+        if (!cfg) return;
+        pendingMethod = method;
+        selectedChannel = null;
+
+        document.getElementById('pay-channel-title').textContent = cfg.title;
+        const applyBtn = document.getElementById('pay-channel-apply-btn');
+        if (applyBtn) applyBtn.disabled = true;
+
+        const host = document.getElementById('pay-channel-options');
+        host.innerHTML = cfg.options.map(opt => `
+            <button type="button" data-channel="${opt.label.replace(/"/g, '&quot;')}"
+                onclick="pickPaymentChannel(this)"
+                class="pay-channel-opt w-full text-left px-4 py-3 rounded-xl border-2 border-[#EFE5D5] bg-[#FAF5EC] hover:border-[#B80F0A] font-bold text-[#2B1E1A] transition">
+                ${opt.label}
+            </button>
+        `).join('');
+
+        const modal = document.getElementById('payment-channel-modal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+    }
+
+    window.closePaymentChannelModal = function () {
+        const modal = document.getElementById('payment-channel-modal');
+        if (!modal) return;
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        pendingMethod = null;
+        selectedChannel = null;
+    };
+
+    window.pickPaymentChannel = function (btn) {
+        selectedChannel = btn.dataset.channel || '';
+        document.querySelectorAll('.pay-channel-opt').forEach(el => {
+            const active = el === btn;
+            el.className = active
+                ? 'pay-channel-opt w-full text-left px-4 py-3 rounded-xl border-2 border-[#B80F0A] bg-[#B80F0A] text-white font-extrabold transition'
+                : 'pay-channel-opt w-full text-left px-4 py-3 rounded-xl border-2 border-[#EFE5D5] bg-[#FAF5EC] hover:border-[#B80F0A] font-bold text-[#2B1E1A] transition';
+        });
+        const applyBtn = document.getElementById('pay-channel-apply-btn');
+        if (applyBtn) applyBtn.disabled = !selectedChannel;
+    };
+
+    window.applyPaymentChannelSelection = function () {
+        if (!pendingMethod || !selectedChannel) return;
+        const method = pendingMethod;
+        const channel = selectedChannel;
+
+        window.posSelectedChannelV2 = channel;
+        const refInput = document.getElementById('card-pay-ref');
+        if (refInput) refInput.value = channel;
+
+        const methodBadge = document.getElementById('pay-screen-method');
+        if (methodBadge) methodBadge.textContent = `${method} • ${channel}`;
+
+        closePaymentChannelModal();
+        if (typeof _origSelectPayment === 'function') {
+            _origSelectPayment(method);
+        }
+    };
+
+    const _origSelectPayment = window.selectPaymentAndPrompt;
+    window.selectPaymentAndPrompt = function (method) {
+        if (CHANNEL_MAP[method]) {
+            openPaymentChannelModal(method);
+            return;
+        }
+        window.posSelectedChannelV2 = '';
+        if (typeof _origSelectPayment === 'function') _origSelectPayment(method);
+    };
+
+    const _origApplyCard = window.applyCardPaymentDetail;
+    if (typeof _origApplyCard === 'function') {
+        window.applyCardPaymentDetail = function (e) {
+            const refInput = document.getElementById('card-pay-ref');
+            if (refInput && window.posSelectedChannelV2 && !refInput.value.trim()) {
+                refInput.value = window.posSelectedChannelV2;
+            }
+            _origApplyCard(e);
+            const confirmMethod = document.getElementById('confirm-pay-method');
+            if (confirmMethod && window.posSelectedChannelV2) {
+                confirmMethod.textContent = `${confirmMethod.textContent} (${window.posSelectedChannelV2})`;
+            }
+        };
+    }
+
+    const _origCheckout = window.checkoutPOS;
+    if (typeof _origCheckout === 'function') {
+        window.checkoutPOS = function () {
+            const prevLen = (stateV2.orders || []).length;
+            _origCheckout();
+            if ((stateV2.orders || []).length > prevLen && window.posSelectedChannelV2) {
+                const latest = stateV2.orders[0];
+                latest.paymentChannel = window.posSelectedChannelV2;
+                if (!latest.paymentRef || /^REF-/.test(latest.paymentRef)) {
+                    latest.paymentRef = window.posSelectedChannelV2;
+                }
+                saveV2();
+                window.posSelectedChannelV2 = '';
+            }
+        };
+    }
+})();
+    </script>
 </body>
 </html>
