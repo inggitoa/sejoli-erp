@@ -3044,5 +3044,210 @@ renderAllV2();
     }
 })();
     </script>
+    <script>
+(function () {
+    let activeSoPeriod = 'DAILY';
+
+    function ensureSoState() {
+        if (!stateV2.soSnapshots) {
+            stateV2.soSnapshots = { DAILY: null, WEEKLY: null, MONTHLY: null };
+        }
+        if (!Array.isArray(stateV2.soHistory)) {
+            stateV2.soHistory = [];
+        }
+    }
+
+    function injectSoTabsUI() {
+        const card = document.querySelector('#tab-opname > div');
+        const header = card?.querySelector('div.p-5');
+        if (!card || !header || document.getElementById('so-period-tabs')) return;
+
+        const bar = document.createElement('div');
+        bar.id = 'so-period-tabs';
+        bar.className = 'px-5 py-3 bg-[#FAF5EC] border-b border-[#EFE5D5] flex flex-wrap items-center justify-between gap-3 text-xs';
+        bar.innerHTML = `
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" data-so-period="DAILY" onclick="switchSoPeriod('DAILY')"
+                    class="so-period-btn px-3.5 py-1.5 rounded-xl font-bold bg-[#B80F0A] text-white">SO Harian</button>
+                <button type="button" data-so-period="WEEKLY" onclick="switchSoPeriod('WEEKLY')"
+                    class="so-period-btn px-3.5 py-1.5 rounded-xl font-semibold bg-white text-[#5C4740] border border-[#DFD2BE]">SO Mingguan</button>
+                <button type="button" data-so-period="MONTHLY" onclick="switchSoPeriod('MONTHLY')"
+                    class="so-period-btn px-3.5 py-1.5 rounded-xl font-semibold bg-white text-[#5C4740] border border-[#DFD2BE]">SO Bulanan</button>
+            </div>
+            <div id="so-period-meta" class="text-[11px] text-[#6E5850] font-medium">
+                Periode aktif: <strong>SO Harian</strong> &bull; Belum ada snapshot tersimpan
+            </div>
+        `;
+        header.insertAdjacentElement('afterend', bar);
+
+        const saveBtn = header.querySelector('button[onclick="saveOpname()"]');
+        if (saveBtn) {
+            saveBtn.id = 'btn-save-so-period';
+            saveBtn.textContent = 'Simpan SO Harian';
+        }
+    }
+
+    function updateSoTabVisuals() {
+        ensureSoState();
+        document.querySelectorAll('.so-period-btn').forEach(btn => {
+            const active = btn.dataset.soPeriod === activeSoPeriod;
+            btn.className = active
+                ? 'so-period-btn px-3.5 py-1.5 rounded-xl font-bold bg-[#B80F0A] text-white'
+                : 'so-period-btn px-3.5 py-1.5 rounded-xl font-semibold bg-white text-[#5C4740] border border-[#DFD2BE]';
+        });
+        const labelMap = { DAILY: 'SO Harian', WEEKLY: 'SO Mingguan', MONTHLY: 'SO Bulanan' };
+        const btn = document.getElementById('btn-save-so-period');
+        if (btn) btn.textContent = `Simpan ${labelMap[activeSoPeriod]}`;
+
+        const snap = stateV2.soSnapshots[activeSoPeriod];
+        const meta = document.getElementById('so-period-meta');
+        if (meta) {
+            meta.innerHTML = snap
+                ? `Periode aktif: <strong>${labelMap[activeSoPeriod]}</strong> &bull; Terakhir simpan: ${snap.savedAt}`
+                : `Periode aktif: <strong>${labelMap[activeSoPeriod]}</strong> &bull; Belum ada snapshot tersimpan`;
+        }
+    }
+
+    window.switchSoPeriod = function (period) {
+        if (!['DAILY', 'WEEKLY', 'MONTHLY'].includes(period)) return;
+        activeSoPeriod = period;
+        updateSoTabVisuals();
+        if (typeof renderBackOfficeModules === 'function') renderBackOfficeModules();
+    };
+
+    function syncOpnameInputsToPeriod() {
+        ensureSoState();
+        const snap = stateV2.soSnapshots[activeSoPeriod];
+        (stateV2.ingredients || []).forEach(ing => {
+            const input = document.getElementById('opname-phys-' + ing.id);
+            if (!input) return;
+            const snapVal = snap?.items?.[ing.id];
+            input.value = (snapVal !== undefined && snapVal !== null) ? snapVal : ing.stock;
+        });
+    }
+
+    const _origSaveOpname = window.saveOpname;
+    window.saveOpname = function () {
+        ensureSoState();
+        const period = activeSoPeriod;
+        const labelMap = { DAILY: 'SO Harian', WEEKLY: 'SO Mingguan', MONTHLY: 'SO Bulanan' };
+        const snapshotItems = {};
+        let changedCount = 0;
+
+        (stateV2.ingredients || []).forEach(ing => {
+            const input = document.getElementById('opname-phys-' + ing.id);
+            const raw = input ? parseFloat(input.value) : ing.stock;
+            const phys = isNaN(raw) ? ing.stock : Math.max(0, raw);
+            snapshotItems[ing.id] = phys;
+            if (phys !== ing.stock) changedCount += 1;
+        });
+
+        if (typeof _origSaveOpname === 'function') _origSaveOpname();
+
+        const savedAt = new Date().toLocaleString('id-ID');
+        stateV2.soSnapshots[period] = {
+            period,
+            label: labelMap[period],
+            savedAt,
+            items: snapshotItems
+        };
+        stateV2.soHistory.unshift({
+            id: 'SO-' + Date.now().toString().slice(-4),
+            period,
+            label: labelMap[period],
+            savedAt,
+            changedCount
+        });
+        if (typeof addAudit === 'function') {
+            addAudit('SAVE_SO', `${labelMap[period]} (${changedCount} bahan berubah)`);
+        }
+        saveV2();
+        updateSoTabVisuals();
+        if (typeof showToast === 'function') {
+            showToast(`${labelMap[period]} tersimpan & stok diperbarui.`);
+        }
+    };
+
+    function adjustSoSnapshotsOnConsumption(ingId, deltaUsed) {
+        if (!deltaUsed || deltaUsed <= 0) return;
+        ensureSoState();
+        ['DAILY', 'WEEKLY', 'MONTHLY'].forEach(period => {
+            const snap = stateV2.soSnapshots[period];
+            if (snap && snap.items && typeof snap.items[ingId] === 'number') {
+                snap.items[ingId] = Math.max(0, Math.round((snap.items[ingId] - deltaUsed) * 100) / 100);
+            }
+        });
+    }
+
+    // 1) Produksi WIP mengurangi hasil SO tersimpan
+    const _origHandleBatchWIP = window.handleBatchWIP;
+    if (typeof _origHandleBatchWIP === 'function') {
+        window.handleBatchWIP = function (e) {
+            const srcId = document.getElementById('wip-src-ing')?.value;
+            const srcQty = parseFloat(document.getElementById('wip-src-qty')?.value) || 0;
+            const prevLen = (stateV2.wipLogs || []).length;
+            _origHandleBatchWIP(e);
+            if ((stateV2.wipLogs || []).length > prevLen && srcId && srcQty > 0) {
+                adjustSoSnapshotsOnConsumption(srcId, srcQty);
+                saveV2();
+            }
+        };
+    }
+
+    // 2) Produk langsung dijual (seperti fruit yoghurt / air mineral) mengurangi stok & hasil SO
+    function findDirectSaleIngredient(item) {
+        const menu = (stateV2.menus || []).find(m => m.id === item.menuId || m.name === item.name);
+        const hasBom = Array.isArray(menu?.bom) && menu.bom.length > 0;
+        const isExplicitDirect = Boolean(menu?.isDirectSale || /yoghurt|yogurt|air mineral|mineral/i.test(item.name || ''));
+        if (hasBom && !isExplicitDirect) return null;
+
+        const targetName = String(item.name || '').trim().toLowerCase();
+        return (stateV2.ingredients || []).find(ing => {
+            const ingName = String(ing.name || '').trim().toLowerCase();
+            return ingName === targetName || (targetName && (ingName.includes(targetName) || targetName.includes(ingName)));
+        }) || null;
+    }
+
+    const _origCheckoutPOS = window.checkoutPOS;
+    if (typeof _origCheckoutPOS === 'function') {
+        window.checkoutPOS = function () {
+            const prevLen = (stateV2.orders || []).length;
+            _origCheckoutPOS();
+            if ((stateV2.orders || []).length > prevLen) {
+                const latest = stateV2.orders[0];
+                const today = typeof TODAY_KEY === 'function' ? TODAY_KEY() : '';
+                const deductStock = !(latest.type === 'PREORDER' && latest.fulfillmentDate > today);
+                if (deductStock) {
+                    (latest.items || []).forEach(it => {
+                        const ing = findDirectSaleIngredient(it);
+                        if (!ing) return;
+                        const qty = Number(it.qty) || 0;
+                        if (qty <= 0) return;
+                        ing.stock = Math.max(0, Math.round((ing.stock - qty) * 100) / 100);
+                        adjustSoSnapshotsOnConsumption(ing.id, qty);
+                    });
+                    saveV2();
+                }
+            }
+        };
+    }
+
+    const _origRenderBO = window.renderBackOfficeModules;
+    if (typeof _origRenderBO === 'function') {
+        window.renderBackOfficeModules = function () {
+            injectSoTabsUI();
+            _origRenderBO();
+            updateSoTabVisuals();
+            syncOpnameInputsToPeriod();
+        };
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        injectSoTabsUI();
+        updateSoTabVisuals();
+        syncOpnameInputsToPeriod();
+    });
+})();
+    </script>
 </body>
 </html>
