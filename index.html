@@ -2565,5 +2565,177 @@ renderAllV2();
     });
 })();
     </script>
+    <script>
+(function () {
+    const PURCHASE_UNITS = ['kg', 'pack', 'pcs', 'bal', 'karung', 'kaleng'];
+    const PACK_PRESETS = {
+        'ING-01': { baseUnit: 'gr', purchaseUnit: 'karung', packSize: 25000 },
+        'ING-04': { baseUnit: 'gr', purchaseUnit: 'pack', packSize: 1000 },
+        'ING-05': { baseUnit: 'ml', purchaseUnit: 'kaleng', packSize: 380 }
+    };
+
+    function getPackDefaults(ing) {
+        if (!ing) return { baseUnit: 'gr', purchaseUnit: 'pack', packSize: 1000 };
+        const preset = PACK_PRESETS[ing.id] || {};
+        const baseUnit = ing.baseUnit || preset.baseUnit || (ing.unit === 'ml' ? 'ml' : (ing.unit === 'pcs' ? 'pcs' : 'gr'));
+        const purchaseUnit = ing.purchaseUnit || preset.purchaseUnit || (baseUnit === 'pcs' ? 'pcs' : 'pack');
+        const packSize = Number(ing.packSize || preset.packSize || (baseUnit === 'pcs' ? 1 : 1000));
+        return { baseUnit, purchaseUnit, packSize };
+    }
+
+    function toBaseQty(qty, unit, packSize) {
+        const q = Number(qty) || 0;
+        const p = Number(packSize) || 1;
+        if (unit === 'kg') return q * 1000;
+        if (['pack', 'bal', 'karung', 'kaleng'].includes(unit)) return q * p;
+        return q;
+    }
+
+    function injectQtyUnitControls() {
+        const qtyInput = document.getElementById('proc-qty');
+        const costInput = document.getElementById('proc-cost');
+        if (!qtyInput || !costInput || document.getElementById('proc-unit-wrap')) return;
+
+        const wrap = document.createElement('div');
+        wrap.id = 'proc-unit-wrap';
+        wrap.className = 'space-y-2';
+        wrap.innerHTML = `
+            <div class="grid grid-cols-2 gap-2">
+                <div id="proc-qty-host"></div>
+                <div>
+                    <label class="block text-[11px] font-bold text-[#4A3832] mb-1">Satuan Beli</label>
+                    <select id="proc-unit" onchange="updateProcConversionPreview()" class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] text-xs bg-white outline-none">
+                        ${PURCHASE_UNITS.map(u => `<option value="${u}">${u}</option>`).join('')}
+                    </select>
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                <div>
+                    <label class="block text-[11px] font-bold text-[#4A3832] mb-1">Isi / Satuan (Gramasi)</label>
+                    <input type="number" id="proc-pack-size" min="0.01" step="any" value="1000" oninput="updateProcConversionPreview()" class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] text-xs outline-none">
+                </div>
+                <div class="p-2 rounded-xl bg-[#FAF5EC] border border-[#EFE5D5] text-[11px] flex flex-col justify-center">
+                    <span class="text-[#7D665E]">Masuk ke Stok &amp; BOM</span>
+                    <strong id="proc-conv-preview" class="text-[#2B1E1A]">0 gr</strong>
+                </div>
+            </div>
+        `;
+
+        qtyInput.parentElement.insertBefore(wrap, qtyInput);
+        document.getElementById('proc-qty-host').appendChild(qtyInput);
+        qtyInput.addEventListener('input', updateProcConversionPreview);
+        costInput.addEventListener('input', updateProcConversionPreview);
+    }
+
+    window.syncProcPackByIngredient = function () {
+        const ingId = document.getElementById('proc-ing')?.value;
+        const ing = (stateV2.ingredients || []).find(i => i.id === ingId);
+        const defs = getPackDefaults(ing);
+        const unitEl = document.getElementById('proc-unit');
+        const packEl = document.getElementById('proc-pack-size');
+        if (unitEl) unitEl.value = defs.purchaseUnit;
+        if (packEl) packEl.value = defs.packSize;
+        if (ing) {
+            ing.baseUnit = defs.baseUnit;
+            ing.unit = defs.baseUnit;
+        }
+        updateProcConversionPreview();
+    };
+
+    window.updateProcConversionPreview = function () {
+        const ingId = document.getElementById('proc-ing')?.value;
+        const ing = (stateV2.ingredients || []).find(i => i.id === ingId);
+        const defs = getPackDefaults(ing);
+        const qty = Number(document.getElementById('proc-qty')?.value || 0);
+        const unit = document.getElementById('proc-unit')?.value || defs.purchaseUnit;
+        const packSize = Number(document.getElementById('proc-pack-size')?.value || defs.packSize);
+        const cost = Number(document.getElementById('proc-cost')?.value || 0);
+        const baseQty = toBaseQty(qty, unit, packSize);
+        const preview = document.getElementById('proc-conv-preview');
+        if (preview) {
+            const wacHint = baseQty > 0 && cost > 0 ? ` • ${formatRp(cost / baseQty)}/${defs.baseUnit}` : '';
+            preview.textContent = `${formatNum(baseQty)} ${defs.baseUnit}${wacHint}`;
+        }
+    };
+
+    const _origHandleProc = window.handleProcurement;
+    window.handleProcurement = function (e) {
+        injectQtyUnitControls();
+        const ingId = document.getElementById('proc-ing')?.value;
+        const ing = (stateV2.ingredients || []).find(i => i.id === ingId);
+        const defs = getPackDefaults(ing);
+        const rawQty = Number(document.getElementById('proc-qty')?.value || 0);
+        const unit = document.getElementById('proc-unit')?.value || defs.purchaseUnit;
+        const packSize = Number(document.getElementById('proc-pack-size')?.value || defs.packSize);
+        const baseQty = toBaseQty(rawQty, unit, packSize);
+
+        if (!ing || rawQty <= 0 || baseQty <= 0) {
+            if (typeof showToast === 'function') showToast('Isi Qty dan gramasi/satuan beli dengan benar.', 'warning');
+            if (e?.preventDefault) e.preventDefault();
+            return;
+        }
+
+        // Simpan metadata kemasan ke bahan baku agar konsisten di transaksi berikutnya
+        ing.baseUnit = defs.baseUnit;
+        ing.unit = defs.baseUnit;
+        ing.purchaseUnit = unit;
+        ing.packSize = packSize;
+
+        // Konversikan qty input ke satuan dasar sebelum handler WAC lama berjalan
+        const qtyInput = document.getElementById('proc-qty');
+        const prevVal = qtyInput.value;
+        qtyInput.value = baseQty;
+        const prevLen = (stateV2.procurements || []).length;
+
+        if (typeof _origHandleProc === 'function') _origHandleProc(e);
+        qtyInput.value = prevVal;
+
+        if ((stateV2.procurements || []).length > prevLen) {
+            const latest = stateV2.procurements[0];
+            latest.purchaseQty = rawQty;
+            latest.purchaseUnit = unit;
+            latest.packSize = packSize;
+            latest.baseQty = baseQty;
+            latest.baseUnit = defs.baseUnit;
+            saveV2();
+            decorateProcurementRows();
+            updateProcConversionPreview();
+        }
+    };
+
+    function decorateProcurementRows() {
+        const tbody = document.getElementById('proc-tbody');
+        if (!tbody) return;
+        const rows = stateV2.procurements || [];
+        Array.from(tbody.querySelectorAll('tr')).forEach((tr, idx) => {
+            const p = rows[idx];
+            if (!p || !p.purchaseUnit || !p.purchaseQty) return;
+            const qtyCell = tr.children[8];
+            if (qtyCell) {
+                qtyCell.textContent = `${p.purchaseQty} ${p.purchaseUnit} (${formatNum(p.baseQty || p.qty)} ${p.baseUnit || 'unit'})`;
+            }
+        });
+    }
+
+    const _origRenderBO2 = window.renderBackOfficeModules;
+    window.renderBackOfficeModules = function () {
+        injectQtyUnitControls();
+        if (typeof _origRenderBO2 === 'function') _origRenderBO2();
+        const sel = document.getElementById('proc-ing');
+        if (sel && !sel.dataset.packBound) {
+            sel.dataset.packBound = '1';
+            sel.addEventListener('change', syncProcPackByIngredient);
+        }
+        syncProcPackByIngredient();
+        decorateProcurementRows();
+    };
+
+    document.addEventListener('DOMContentLoaded', function () {
+        injectQtyUnitControls();
+        syncProcPackByIngredient();
+        decorateProcurementRows();
+    });
+})();
+    </script>
 </body>
 </html>
