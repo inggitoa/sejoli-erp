@@ -3648,5 +3648,144 @@ renderAllV2();
     });
 })();
     </script>
+    <script>
+(function () {
+    function orderDateKey(o) {
+        if (o && o.createdDate) return String(o.createdDate).slice(0, 10);
+        if (o && o.createdAt) {
+            const d = new Date(o.createdAt);
+            if (!isNaN(d)) {
+                return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            }
+        }
+        return typeof TODAY_KEY === 'function' ? TODAY_KEY() : new Date().toISOString().slice(0, 10);
+    }
+
+    function orderTimeText(o) {
+        if (o && o.createdTime) return String(o.createdTime).slice(0, 5);
+        if (o && o.createdAt) {
+            const d = new Date(o.createdAt);
+            if (!isNaN(d)) {
+                return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+            }
+        }
+        return '-';
+    }
+
+    function injectOrderTableDateFilter() {
+        const tbody = document.getElementById('pos-orders-table');
+        const table = tbody?.closest('table');
+        const card = table?.parentElement?.parentElement;
+        if (!tbody || !table || !card) return;
+
+        if (!document.getElementById('pos-orders-date-filter')) {
+            const headerRow = card.querySelector('.flex.flex-col.md\\:flex-row');
+            const filterWrap = document.createElement('div');
+            filterWrap.id = 'pos-orders-date-filter';
+            filterWrap.className = 'flex flex-wrap items-center gap-2 text-xs';
+            const today = typeof TODAY_KEY === 'function' ? TODAY_KEY() : new Date().toISOString().slice(0, 10);
+            filterWrap.innerHTML = `
+                <label class="font-bold text-[#4A3832] flex items-center gap-1.5">
+                    <span>Tanggal:</span>
+                    <input type="date" id="pos-orders-filter-date" value="${today}"
+                        onchange="renderPOSOrdersTable()"
+                        class="px-2.5 py-1.5 rounded-xl border border-[#DFD2BE] bg-white font-semibold outline-none">
+                </label>
+                <button type="button" id="pos-orders-filter-today" onclick="setPosOrdersDateMode('TODAY')"
+                    class="px-2.5 py-1.5 rounded-xl bg-[#2B1E1A] text-[#F7C643] font-bold">Hari Dipilih</button>
+                <button type="button" id="pos-orders-filter-all" onclick="setPosOrdersDateMode('ALL')"
+                    class="px-2.5 py-1.5 rounded-xl bg-[#FAF5EC] text-[#5C4740] border border-[#DFD2BE] font-semibold">Semua</button>
+            `;
+            if (headerRow) headerRow.appendChild(filterWrap);
+            else card.insertBefore(filterWrap, card.firstChild);
+        }
+
+        const theadRow = table.querySelector('thead tr');
+        if (theadRow && !theadRow.dataset.sejoliDateCol) {
+            theadRow.dataset.sejoliDateCol = '1';
+            theadRow.innerHTML = `
+                <th class="py-2.5 px-3">Order / Antrean</th>
+                <th class="py-2.5 px-3">Tanggal &amp; Waktu</th>
+                <th class="py-2.5 px-3">Pelanggan</th>
+                <th class="py-2.5 px-3">Tipe &amp; Bayar</th>
+                <th class="py-2.5 px-3">Status</th>
+                <th class="py-2.5 px-3 text-right">Nominal</th>
+                <th class="py-2.5 px-3 text-center">Aksi</th>
+            `;
+        }
+    }
+
+    window.posOrdersDateMode = 'TODAY';
+    window.setPosOrdersDateMode = function (mode) {
+        window.posOrdersDateMode = mode === 'ALL' ? 'ALL' : 'TODAY';
+        const btnToday = document.getElementById('pos-orders-filter-today');
+        const btnAll = document.getElementById('pos-orders-filter-all');
+        if (btnToday && btnAll) {
+            const isAll = window.posOrdersDateMode === 'ALL';
+            btnToday.className = !isAll
+                ? 'px-2.5 py-1.5 rounded-xl bg-[#2B1E1A] text-[#F7C643] font-bold'
+                : 'px-2.5 py-1.5 rounded-xl bg-[#FAF5EC] text-[#5C4740] border border-[#DFD2BE] font-semibold';
+            btnAll.className = isAll
+                ? 'px-2.5 py-1.5 rounded-xl bg-[#2B1E1A] text-[#F7C643] font-bold'
+                : 'px-2.5 py-1.5 rounded-xl bg-[#FAF5EC] text-[#5C4740] border border-[#DFD2BE] font-semibold';
+        }
+        renderPOSOrdersTable();
+    };
+
+    const _origRenderOrders = window.renderPOSOrdersTable;
+    window.renderPOSOrdersTable = function () {
+        injectOrderTableDateFilter();
+        const tbody = document.getElementById('pos-orders-table');
+        if (!tbody) return;
+
+        const mode = window.posOrdersDateMode || 'TODAY';
+        const dateInput = document.getElementById('pos-orders-filter-date');
+        const today = typeof TODAY_KEY === 'function' ? TODAY_KEY() : new Date().toISOString().slice(0, 10);
+        if (dateInput && !dateInput.value) dateInput.value = today;
+        const selectedDate = dateInput?.value || today;
+
+        const allOrders = Array.isArray(stateV2.orders) ? stateV2.orders : [];
+        const filtered = mode === 'ALL'
+            ? allOrders
+            : allOrders.filter(o => orderDateKey(o) === selectedDate);
+
+        const orders = filtered.slice(0, 25);
+        if (!orders.length) {
+            tbody.innerHTML = `<tr><td colspan="7" class="p-4 text-center text-[#7D665E]">Tidak ada order pada tanggal ${selectedDate}.</td></tr>`;
+            return;
+        }
+
+        tbody.innerHTML = orders.map(o => {
+            const dKey = orderDateKey(o);
+            const tTxt = orderTimeText(o);
+            const actionHtml = [
+                o.status === 'PREORDER_PAID'
+                    ? `<button type="button" onclick="fulfillPreOrder('${o.id}')" class="px-2 py-1 rounded bg-[#F7C643] text-[10px] font-bold">Serahkan</button>`
+                    : '',
+                o.status !== 'VOIDED'
+                    ? `<button type="button" onclick="requestVoid('${o.id}')" class="px-2 py-1 rounded bg-[#B80F0A]/10 text-[#B80F0A] text-[10px] font-bold">Ajukan Void</button>`
+                    : ''
+            ].join('');
+
+            return `
+                <tr>
+                    <td class="p-3 font-mono font-bold cursor-pointer hover:underline" title="Klik untuk cetak ulang struk" onclick="reprintOrderReceipt('${o.id}')">${o.queueNo}/${o.id}</td>
+                    <td class="p-3 whitespace-nowrap text-[#5C4740] font-medium">${dKey} <span class="text-[#8C6D62] font-mono">${tTxt}</span></td>
+                    <td class="p-3 font-bold cursor-pointer hover:underline" title="Klik untuk cetak ulang struk" onclick="reprintOrderReceipt('${o.id}')">${o.customerName}</td>
+                    <td class="p-3">${o.type} &bull; ${o.paymentMethod}</td>
+                    <td class="p-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FAF5EC] border">${o.status}</span></td>
+                    <td class="p-3 text-right font-bold">${formatRp(o.total)}</td>
+                    <td class="p-3 text-center space-x-1">${actionHtml}</td>
+                </tr>
+            `;
+        }).join('');
+    };
+
+    document.addEventListener('DOMContentLoaded', function () {
+        injectOrderTableDateFilter();
+        if (typeof renderPOSOrdersTable === 'function') renderPOSOrdersTable();
+    });
+})();
+    </script>
 </body>
 </html>
