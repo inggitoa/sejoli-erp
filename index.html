@@ -1781,5 +1781,240 @@ renderBackOfficeModules = function () {
 };
 renderAllV2();
     </script>
+<!-- SheetJS untuk export .xlsx multi-sheet (otomatis fallback ke CSV jika offline) -->
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+<!-- Modal Rentang Tanggal & Pemisahan Void Export -->
+<div id="export-range-modal" class="fixed inset-0 bg-[#2B1E1A]/60 z-50 hidden items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-2xl border border-[#EFE5D5] shadow-2xl p-5 space-y-4 text-xs">
+        <div class="flex items-center justify-between border-b border-[#EFE5D5] pb-2.5">
+            <div>
+                <h3 class="font-extrabold text-base text-[#2B1E1A]">Export Laporan Penjualan</h3>
+                <p class="text-[11px] text-[#7D665E]">Pilih rentang tanggal &amp; pisahkan data Void.</p>
+            </div>
+            <button type="button" onclick="closeExportRangeModal()" class="text-xl font-bold text-[#6E5850]">&times;</button>
+        </div>
+
+        <div class="flex flex-wrap gap-1.5">
+            <button type="button" onclick="setExportPreset('today')" class="px-2.5 py-1 rounded-lg bg-[#FAF5EC] border border-[#DFD2BE] font-bold">Hari Ini</button>
+            <button type="button" onclick="setExportPreset('7d')" class="px-2.5 py-1 rounded-lg bg-[#FAF5EC] border border-[#DFD2BE] font-bold">7 Hari</button>
+            <button type="button" onclick="setExportPreset('30d')" class="px-2.5 py-1 rounded-lg bg-[#FAF5EC] border border-[#DFD2BE] font-bold">30 Hari</button>
+            <button type="button" onclick="setExportPreset('all')" class="px-2.5 py-1 rounded-lg bg-[#FAF5EC] border border-[#DFD2BE] font-bold">Semua</button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+            <label class="font-bold text-[#4A3832]">Dari Tanggal
+                <input type="date" id="export-start-date" class="mt-1 w-full px-3 py-2 rounded-xl border border-[#DFD2BE] font-normal">
+            </label>
+            <label class="font-bold text-[#4A3832]">Sampai Tanggal
+                <input type="date" id="export-end-date" class="mt-1 w-full px-3 py-2 rounded-xl border border-[#DFD2BE] font-normal">
+            </label>
+        </div>
+
+        <label class="block font-bold text-[#4A3832]">Jenis Penarikan Data
+            <select id="export-mode" class="mt-1 w-full px-3 py-2 rounded-xl border border-[#DFD2BE] bg-white font-semibold">
+                <option value="ALL_SHEETS">Excel Multi-Sheet (Real + Summary + Void Terpisah)</option>
+                <option value="REAL_ONLY">Penjualan Real Saja (Item + Summary)</option>
+                <option value="VOID_ONLY">Void / Dibatalkan Saja (Terpisah)</option>
+            </select>
+        </label>
+
+        <div class="p-3 rounded-xl bg-[#FAF5EC] border border-[#EFE5D5] text-[11px] text-[#5C4740] space-y-1">
+            <div>Sheet <strong>Penjualan_Real</strong>: Tanggal Penjualan, Nama Item/Menu, Qty, Harga Jual, Harga Beli</div>
+            <div>Sheet <strong>Summary_Produk</strong>: No | Nama Item/Menu | Qty</div>
+            <div>Sheet <strong>Void_Terpisah</strong>: Khusus transaksi Void (tidak tercampur)</div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 pt-1">
+            <button type="button" onclick="closeExportRangeModal()" class="py-2.5 rounded-xl border border-[#DFD2BE] font-bold text-[#5C4740]">Batal</button>
+            <button type="button" onclick="runExportWithRange()" class="py-2.5 rounded-xl bg-[#B80F0A] hover:bg-[#8F0A06] text-white font-extrabold">Download Laporan</button>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    function shiftDateKey(daysDelta) {
+        const d = new Date();
+        d.setDate(d.getDate() + daysDelta);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function resolveItemBuyPrice(order, item) {
+        const menu = (stateV2.menus || []).find(m => m.id === item.menuId || m.name === item.name);
+        if (menu && Number(menu.hppBom) > 0) return Math.round(Number(menu.hppBom));
+        if (menu && Array.isArray(menu.bom) && menu.bom.length) {
+            const bomCost = menu.bom.reduce((sum, b) => {
+                const ing = (stateV2.ingredients || []).find(i => i.id === b.ingredientId);
+                return sum + (Number(ing?.unitCost) || 0) * (Number(b.qty) || 0);
+            }, 0);
+            if (bomCost > 0) return Math.round(bomCost);
+        }
+        const totalQty = (order.items || []).reduce((s, x) => s + (Number(x.qty) || 0), 0) || 1;
+        return Math.round((Number(order.cogsSnapshot) || 0) / totalQty);
+    }
+
+    function isVoidOrder(order) {
+        return ['VOIDED', 'VOID_PENDING', 'VOID_APPROVED'].includes(String(order.status || '').toUpperCase());
+    }
+
+    window.openExportRangeModal = function () {
+        const modal = document.getElementById('export-range-modal');
+        if (!modal) return;
+        const today = typeof TODAY_KEY === 'function' ? TODAY_KEY() : shiftDateKey(0);
+        const startEl = document.getElementById('export-start-date');
+        const endEl = document.getElementById('export-end-date');
+        if (startEl && !startEl.value) startEl.value = today;
+        if (endEl && !endEl.value) endEl.value = today;
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+    };
+
+    window.closeExportRangeModal = function () {
+        const modal = document.getElementById('export-range-modal');
+        if (!modal) return;
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    };
+
+    window.setExportPreset = function (preset) {
+        const today = typeof TODAY_KEY === 'function' ? TODAY_KEY() : shiftDateKey(0);
+        const startEl = document.getElementById('export-start-date');
+        const endEl = document.getElementById('export-end-date');
+        if (!startEl || !endEl) return;
+        if (preset === 'today') { startEl.value = today; endEl.value = today; }
+        else if (preset === '7d') { startEl.value = shiftDateKey(-6); endEl.value = today; }
+        else if (preset === '30d') { startEl.value = shiftDateKey(-29); endEl.value = today; }
+        else { startEl.value = '2000-01-01'; endEl.value = '2099-12-31'; }
+    };
+
+    function buildExportDatasets(startDate, endDate) {
+        const orders = (stateV2.orders || []).filter(o => {
+            const d = o.createdDate || (typeof TODAY_KEY === 'function' ? TODAY_KEY() : shiftDateKey(0));
+            return (!startDate || d >= startDate) && (!endDate || d <= endDate);
+        });
+
+        const realRows = [];
+        const voidRows = [];
+        const summaryMap = new Map();
+
+        orders.forEach(order => {
+            const tanggal = order.createdDate || '';
+            const items = Array.isArray(order.items) && order.items.length
+                ? order.items
+                : [{ menuId: '', name: 'Order Tanpa Rincian Item', qty: 1, price: order.total || 0 }];
+
+            if (isVoidOrder(order)) {
+                items.forEach(it => {
+                    const qty = Number(it.qty) || 0;
+                    const sellPrice = Number(it.price) || 0;
+                    const buyPrice = resolveItemBuyPrice(order, it);
+                    voidRows.push({
+                        'Tanggal Penjualan': tanggal,
+                        'Order ID': order.id,
+                        'Status Void': order.status,
+                        'Nama Item/Menu': it.name,
+                        'Qty': qty,
+                        'Harga Jual': sellPrice,
+                        'Harga Beli': buyPrice,
+                        'Subtotal Jual': qty * sellPrice,
+                        'Pelanggan': order.customerName || ''
+                    });
+                });
+            } else {
+                items.forEach(it => {
+                    const qty = Number(it.qty) || 0;
+                    const sellPrice = Number(it.price) || 0;
+                    const buyPrice = resolveItemBuyPrice(order, it);
+                    realRows.push({
+                        'Tanggal Penjualan': tanggal,
+                        'Order ID': order.id,
+                        'Nama Item/Menu': it.name,
+                        'Qty': qty,
+                        'Harga Jual': sellPrice,
+                        'Harga Beli': buyPrice,
+                        'Subtotal Jual': qty * sellPrice,
+                        'Subtotal Beli': qty * buyPrice,
+                        'Tipe': order.type || '',
+                        'Metode': order.paymentMethod || ''
+                    });
+                    summaryMap.set(it.name, (summaryMap.get(it.name) || 0) + qty);
+                });
+            }
+        });
+
+        const summaryRows = Array.from(summaryMap.entries())
+            .sort((a, b) => a[0].localeCompare(b[0], 'id'))
+            .map(([name, qty], idx) => ({
+                'No': idx + 1,
+                'Nama Item/Menu': name,
+                'Qty': qty
+            }));
+
+        return { realRows, summaryRows, voidRows };
+    }
+
+    function downloadCsvFallback(filename, rows) {
+        const headers = rows.length ? Object.keys(rows[0]) : ['Info'];
+        const body = rows.length ? rows : [{ Info: 'Tidak ada data pada rentang ini' }];
+        const lines = [
+            headers.join(';'),
+            ...body.map(r => headers.map(h => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(';'))
+        ];
+        const blob = new Blob(['\uFEFFsep=;\r\n' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+    }
+
+    window.runExportWithRange = function () {
+        const startDate = document.getElementById('export-start-date')?.value || '';
+        const endDate = document.getElementById('export-end-date')?.value || '';
+        const mode = document.getElementById('export-mode')?.value || 'ALL_SHEETS';
+        const { realRows, summaryRows, voidRows } = buildExportDatasets(startDate, endDate);
+        const tag = `${startDate || 'all'}_sd_${endDate || 'all'}`;
+
+        if (window.XLSX) {
+            const wb = XLSX.utils.book_new();
+            const emptyReal = [{ 'Tanggal Penjualan': '', 'Order ID': '', 'Nama Item/Menu': 'Tidak ada data', 'Qty': 0, 'Harga Jual': 0, 'Harga Beli': 0 }];
+            const emptySum = [{ 'No': '', 'Nama Item/Menu': 'Tidak ada data', 'Qty': 0 }];
+            const emptyVoid = [{ 'Tanggal Penjualan': '', 'Order ID': '', 'Status Void': '', 'Nama Item/Menu': 'Tidak ada data void', 'Qty': 0, 'Harga Jual': 0, 'Harga Beli': 0 }];
+
+            if (mode === 'ALL_SHEETS' || mode === 'REAL_ONLY') {
+                XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(realRows.length ? realRows : emptyReal), 'Penjualan_Real');
+                XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows.length ? summaryRows : emptySum), 'Summary_Produk');
+            }
+            if (mode === 'ALL_SHEETS' || mode === 'VOID_ONLY') {
+                XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(voidRows.length ? voidRows : emptyVoid), 'Void_Terpisah');
+            }
+            const fileName = mode === 'VOID_ONLY' ? `sejoli-void-${tag}.xlsx` : `sejoli-penjualan-${tag}.xlsx`;
+            XLSX.writeFile(wb, fileName);
+        } else {
+            if (mode === 'VOID_ONLY') {
+                downloadCsvFallback(`sejoli-void-${tag}.csv`, voidRows);
+            } else {
+                downloadCsvFallback(`sejoli-penjualan-real-${tag}.csv`, realRows);
+                downloadCsvFallback(`sejoli-summary-produk-${tag}.csv`, summaryRows);
+                if (mode === 'ALL_SHEETS') downloadCsvFallback(`sejoli-void-${tag}.csv`, voidRows);
+            }
+        }
+
+        if (typeof addAudit === 'function') addAudit('EXPORT_REPORT', `${mode} (${tag})`);
+        if (typeof showToast === 'function') showToast('Laporan berhasil diunduh.');
+        closeExportRangeModal();
+    };
+
+    // Sambungkan tombol "Export Laporan (CSV)" di sidebar ke modal rentang tanggal
+    document.addEventListener('DOMContentLoaded', function () {
+        const btn = document.querySelector('button[onclick="exportCSVReport()"]');
+        if (btn) {
+            btn.setAttribute('onclick', 'openExportRangeModal()');
+            const span = btn.querySelector('span');
+            if (span) span.textContent = 'Export Laporan (Excel)';
+        }
+    });
+})();
+    </script>
 </body>
 </html>
