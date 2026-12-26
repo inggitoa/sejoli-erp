@@ -2016,5 +2016,240 @@ renderAllV2();
     });
 })();
     </script>
+<script>
+(function () {
+    const DEFAULT_PROMOS = [
+        { id: 'NONE', label: 'Tanpa Promo (0%)', type: 'NONE', value: 0 },
+        { id: 'CIVITAS10', label: 'Civitas ITB 10%', type: 'PERCENT', value: 10 },
+        { id: 'BUNDLING_3K', label: 'Bundling Hemat -Rp 3.000', type: 'FIXED', value: 3000 }
+    ];
+
+    function ensurePromoState() {
+        if (!Array.isArray(stateV2.customPromos)) {
+            stateV2.customPromos = [
+                { id: 'PROMO50', label: 'Diskon 50%', type: 'PERCENT', value: 50 },
+                { id: 'PROMO70', label: 'Diskon 70%', type: 'PERCENT', value: 70 }
+            ];
+        }
+    }
+
+    function getAllPromos() {
+        ensurePromoState();
+        return [...DEFAULT_PROMOS, ...stateV2.customPromos];
+    }
+
+    function calcPromoDiscount(subtotal, promoId) {
+        const p = getAllPromos().find(x => x.id === promoId);
+        if (!p || p.type === 'NONE' || subtotal <= 0) return 0;
+        if (p.type === 'PERCENT') return Math.round(subtotal * (Number(p.value) / 100));
+        return Math.min(subtotal, Math.round(Number(p.value) || 0));
+    }
+
+    function getOtherFee() {
+        const v = Number(document.getElementById('pos-other-fee')?.value || 0);
+        return v > 0 ? Math.round(v) : 0;
+    }
+
+    function injectOtherFeeInput() {
+        const promoSel = document.getElementById('pos-promo');
+        if (!promoSel || document.getElementById('pos-other-fee')) return;
+        const promoCol = promoSel.parentElement;
+        if (!promoCol) return;
+
+        const wrap = document.createElement('div');
+        wrap.className = 'mt-2';
+        wrap.innerHTML = `
+            <label class="block text-[11px] font-bold text-[#4A3832] mb-1">Biaya Lain (Ongkir)</label>
+            <input type="number" id="pos-other-fee" min="0" step="500" value="0" oninput="renderPOSCartV2()" placeholder="0"
+                class="w-full px-2.5 py-2 rounded-xl border border-[#DFD2BE] text-xs outline-none">
+        `;
+        promoCol.appendChild(wrap);
+
+        const summaryBox = document.getElementById('cart-total')?.closest('.bg-\\[\\#FAF5EC\\]');
+        const totalRow = document.getElementById('cart-total')?.parentElement;
+        if (summaryBox && totalRow && !document.getElementById('cart-other-fee')) {
+            const row = document.createElement('div');
+            row.className = 'flex justify-between text-[#6E5850]';
+            row.innerHTML = '<span>Biaya Lain (Ongkir)</span><span id="cart-other-fee">Rp 0</span>';
+            summaryBox.insertBefore(row, totalRow);
+        }
+    }
+
+    function syncPromoDropdown() {
+        const sel = document.getElementById('pos-promo');
+        if (!sel) return;
+        const current = sel.value || 'NONE';
+        const promos = getAllPromos();
+        sel.innerHTML = promos.map(p => `<option value="${p.id}">${p.label}</option>`).join('');
+        sel.value = promos.some(p => p.id === current) ? current : 'NONE';
+    }
+
+    function injectBackOfficePromoManager() {
+        const boSection = document.getElementById('tab-backoffice');
+        if (!boSection || document.getElementById('bo-promo-manager')) return;
+        const card = document.createElement('div');
+        card.id = 'bo-promo-manager';
+        card.className = 'bg-white p-5 rounded-2xl border border-[#EFE5D5] space-y-3';
+        card.innerHTML = `
+            <div class="flex items-center justify-between border-b border-[#EFE5D5] pb-2">
+                <div>
+                    <h3 class="font-bold text-base">Kelola Promo Diskon (Khusus Back Office)</h3>
+                    <p class="text-xs text-[#7D665E]">Tambah diskon persentase (mis. 50% / 70%) atau nominal untuk kasir.</p>
+                </div>
+            </div>
+            <form id="bo-add-promo-form" class="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
+                <input type="text" id="bo-promo-name" required placeholder="Nama Promo (cth: Flash 50%)" class="sm:col-span-2 px-3 py-2 rounded-xl border border-[#DFD2BE]">
+                <select id="bo-promo-type" class="px-3 py-2 rounded-xl border border-[#DFD2BE] bg-white">
+                    <option value="PERCENT">Persen (%)</option>
+                    <option value="FIXED">Nominal (Rp)</option>
+                </select>
+                <div class="flex gap-1.5">
+                    <input type="number" id="bo-promo-value" required min="1" step="any" placeholder="50" class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE]">
+                    <button type="submit" class="px-3 py-2 rounded-xl bg-[#B80F0A] text-white font-bold shrink-0">+ Tambah</button>
+                </div>
+            </form>
+            <div id="bo-promo-list" class="flex flex-wrap gap-2 text-xs"></div>
+        `;
+        boSection.appendChild(card);
+
+        document.getElementById('bo-add-promo-form').addEventListener('submit', function (e) {
+            e.preventDefault();
+            if (stateV2.role !== 'BACKOFFICE') return showToast('Hanya Back Office yang bisa menambah promo.', 'warning');
+            ensurePromoState();
+            const rawName = document.getElementById('bo-promo-name').value.trim();
+            const type = document.getElementById('bo-promo-type').value;
+            const value = Number(document.getElementById('bo-promo-value').value) || 0;
+            if (!rawName || value <= 0) return;
+            const id = 'PRM-' + Date.now().toString().slice(-4);
+            const label = rawName.includes('%') || rawName.toLowerCase().includes('rp')
+                ? rawName
+                : (type === 'PERCENT' ? `${rawName} (${value}%)` : `${rawName} (-${formatRp(value)})`);
+            stateV2.customPromos.push({ id, label, type, value });
+            addAudit('ADD_PROMO', `${label} (${id})`);
+            saveV2();
+            e.target.reset();
+            renderAllV2();
+            showToast('Promo baru ditambahkan.');
+        });
+    }
+
+    function renderBoPromoList() {
+        const list = document.getElementById('bo-promo-list');
+        const mgr = document.getElementById('bo-promo-manager');
+        if (mgr) mgr.classList.toggle('hidden', stateV2.role !== 'BACKOFFICE');
+        if (!list) return;
+        ensurePromoState();
+        list.innerHTML = stateV2.customPromos.map(p => `
+            <span class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#FAF5EC] border border-[#DFD2BE] font-semibold">
+                ${p.label}
+                <button type="button" onclick="deleteCustomPromo('${p.id}')" class="text-[#B80F0A] font-extrabold">&times;</button>
+            </span>
+        `).join('') || '<span class="text-[#7D665E]">Belum ada promo tambahan.</span>';
+    }
+
+    window.deleteCustomPromo = function (id) {
+        if (stateV2.role !== 'BACKOFFICE') return;
+        ensurePromoState();
+        stateV2.customPromos = stateV2.customPromos.filter(p => p.id !== id);
+        saveV2();
+        renderAllV2();
+    };
+
+    window.reprintOrderReceipt = function (orderId) {
+        const order = (stateV2.orders || []).find(o => o.id === orderId);
+        if (!order) return;
+        openReceiptModal(order);
+        const body = document.getElementById('rcpt-body');
+        if (body) {
+            const extraLines = [];
+            if (order.discount > 0) extraLines.push(`<div class="flex justify-between text-[#B80F0A]"><span>Diskon / Promo</span><span>-${formatRp(order.discount)}</span></div>`);
+            if (order.otherFee > 0) extraLines.push(`<div class="flex justify-between text-[#6E5850]"><span>Biaya Lain (Ongkir)</span><span>${formatRp(order.otherFee)}</span></div>`);
+            if (extraLines.length) body.insertAdjacentHTML('beforeend', `<div class="border-t border-dashed pt-1.5 mt-1.5 space-y-1">${extraLines.join('')}</div>`);
+        }
+    };
+
+    // Patch subtotal/total calculation & checkout
+    const _origGetCurrentGrandTotal = window.getCurrentGrandTotal;
+    window.getCurrentGrandTotal = function () {
+        const { subtotal, packagingFee } = computeOrderBOM(cartV2);
+        const promoId = document.getElementById('pos-promo')?.value || 'NONE';
+        const discount = calcPromoDiscount(subtotal, promoId);
+        return Math.max(0, subtotal + packagingFee + getOtherFee() - discount);
+    };
+
+    const _origRenderPOSCartV2 = window.renderPOSCartV2;
+    window.renderPOSCartV2 = function () {
+        injectOtherFeeInput();
+        syncPromoDropdown();
+        _origRenderPOSCartV2();
+        const { subtotal, packagingFee } = computeOrderBOM(cartV2);
+        const promoId = document.getElementById('pos-promo')?.value || 'NONE';
+        const discount = calcPromoDiscount(subtotal, promoId);
+        const otherFee = getOtherFee();
+        const dEl = document.getElementById('cart-discount');
+        const oEl = document.getElementById('cart-other-fee');
+        const tEl = document.getElementById('cart-total');
+        if (dEl) dEl.textContent = '-' + formatRp(discount);
+        if (oEl) oEl.textContent = formatRp(otherFee);
+        if (tEl) tEl.textContent = formatRp(Math.max(0, subtotal + packagingFee + otherFee - discount));
+    };
+
+    const _origCheckoutPOS = window.checkoutPOS;
+    window.checkoutPOS = function () {
+        const promoId = document.getElementById('pos-promo')?.value || 'NONE';
+        const otherFee = getOtherFee();
+        const prevLen = stateV2.orders.length;
+        _origCheckoutPOS();
+        if (stateV2.orders.length > prevLen) {
+            const created = stateV2.orders[0];
+            const { subtotal, packagingFee } = computeOrderBOM(created.items.map(it => ({ menuId: it.menuId, qty: it.qty })));
+            const discount = calcPromoDiscount(subtotal, promoId);
+            created.promoId = promoId;
+            created.discount = discount;
+            created.otherFee = otherFee;
+            created.total = Math.max(0, subtotal + packagingFee + otherFee - discount);
+            saveV2();
+            reprintOrderReceipt(created.id);
+        }
+    };
+
+    const _origRenderPOSOrdersTable = window.renderPOSOrdersTable;
+    window.renderPOSOrdersTable = function () {
+        _origRenderPOSOrdersTable();
+        const tbody = document.getElementById('pos-orders-table');
+        if (!tbody) return;
+        const orders = stateV2.orders.slice(0, 12);
+        Array.from(tbody.querySelectorAll('tr')).forEach((tr, idx) => {
+            const o = orders[idx];
+            if (!o) return;
+            const cells = tr.querySelectorAll('td');
+            [0, 1].forEach(cIdx => {
+                if (cells[cIdx]) {
+                    cells[cIdx].classList.add('cursor-pointer', 'hover:underline');
+                    cells[cIdx].title = 'Klik untuk buka pop-up cetak ulang struk';
+                    cells[cIdx].onclick = () => reprintOrderReceipt(o.id);
+                }
+            });
+        });
+    };
+
+    const _origRenderAllV2 = window.renderAllV2;
+    window.renderAllV2 = function () {
+        injectOtherFeeInput();
+        injectBackOfficePromoManager();
+        syncPromoDropdown();
+        _origRenderAllV2();
+        renderBoPromoList();
+    };
+
+    document.addEventListener('DOMContentLoaded', function () {
+        ensurePromoState();
+        injectOtherFeeInput();
+        injectBackOfficePromoManager();
+        syncPromoDropdown();
+        renderAllV2();
+    });
+})();
+    </script>
 </body>
 </html>
