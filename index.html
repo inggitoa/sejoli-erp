@@ -3249,5 +3249,404 @@ renderAllV2();
     });
 })();
     </script>
+    <script>
+(function () {
+    let activeSoLocation = 'OUTLET_ITB';
+    let manualSoRowsByKey = {};
+
+    const LOC_LABELS = {
+        OUTLET_ITB: 'Outlet ITB',
+        CK: 'Central Kitchen'
+    };
+
+    function currentSoPeriod() {
+        const activeBtn = document.querySelector('.so-period-btn.bg-\\[\\#B80F0A\\]');
+        return activeBtn?.dataset?.soPeriod || 'DAILY';
+    }
+
+    function soKey() {
+        return `${activeSoLocation}_${currentSoPeriod()}`;
+    }
+
+    function ensureSoLocState() {
+        if (!stateV2.soLocations || typeof stateV2.soLocations !== 'object') {
+            stateV2.soLocations = {
+                OUTLET_ITB: { DAILY: null, WEEKLY: null, MONTHLY: null, stocks: {} },
+                CK: { DAILY: null, WEEKLY: null, MONTHLY: null, stocks: {} }
+            };
+        }
+        ['OUTLET_ITB', 'CK'].forEach(loc => {
+            if (!stateV2.soLocations[loc]) {
+                stateV2.soLocations[loc] = { DAILY: null, WEEKLY: null, MONTHLY: null, stocks: {} };
+            }
+            if (!stateV2.soLocations[loc].stocks) stateV2.soLocations[loc].stocks = {};
+        });
+        if (!Array.isArray(stateV2.soHistory)) stateV2.soHistory = [];
+    }
+
+    function getActiveRows() {
+        ensureSoLocState();
+        const key = soKey();
+        if (!Array.isArray(manualSoRowsByKey[key])) {
+            const locStocks = stateV2.soLocations[activeSoLocation]?.stocks || {};
+            const periodSnap = stateV2.soLocations[activeSoLocation]?.[currentSoPeriod()]?.items || {};
+            manualSoRowsByKey[key] = (stateV2.ingredients || []).map(ing => {
+                const baseStock = (typeof locStocks[ing.id] === 'number') ? locStocks[ing.id] : Number(ing.stock || 0);
+                const phys = (typeof periodSnap[ing.id] === 'number') ? periodSnap[ing.id] : baseStock;
+                return {
+                    id: ing.id,
+                    name: ing.name,
+                    unit: ing.unit || 'gr',
+                    systemStock: baseStock,
+                    physStock: phys
+                };
+            });
+        }
+        return manualSoRowsByKey[key];
+    }
+
+    function injectSoToolbarExtras() {
+        const bar = document.getElementById('so-period-tabs');
+        const card = document.querySelector('#tab-opname > div');
+        if (!bar || !card || document.getElementById('so-loc-toolbar')) return;
+
+        const toolbar = document.createElement('div');
+        toolbar.id = 'so-loc-toolbar';
+        toolbar.className = 'px-5 py-3 bg-white border-b border-[#EFE5D5] flex flex-wrap items-center justify-between gap-2 text-xs';
+        toolbar.innerHTML = `
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="font-bold text-[#4A3832]">Lokasi:</span>
+                <button type="button" data-so-loc="OUTLET_ITB" onclick="switchSoLocation('OUTLET_ITB')"
+                    class="so-loc-btn px-3 py-1.5 rounded-xl font-bold bg-[#2B1E1A] text-[#F7C643]">Outlet ITB</button>
+                <button type="button" data-so-loc="CK" onclick="switchSoLocation('CK')"
+                    class="so-loc-btn px-3 py-1.5 rounded-xl font-semibold bg-[#FAF5EC] text-[#5C4740] border border-[#DFD2BE]">Central Kitchen</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="openAddSoRowModal()"
+                    class="px-3 py-1.5 rounded-xl bg-[#B80F0A] text-white font-bold">+ Tambah Item SO</button>
+                <button type="button" onclick="downloadSoTemplateCsv()"
+                    class="px-3 py-1.5 rounded-xl bg-[#FAF5EC] border border-[#DFD2BE] font-bold text-[#2B1E1A]">Template CSV</button>
+                <button type="button" onclick="downloadSoTemplateXlsx()"
+                    class="px-3 py-1.5 rounded-xl bg-[#1f3a52] text-white font-bold">Template Excel</button>
+                <label class="px-3 py-1.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 font-bold cursor-pointer">
+                    Import Data
+                    <input type="file" id="so-import-input" accept=".csv,.xlsx,.xls" class="hidden" onchange="handleImportSoFile(event)">
+                </label>
+            </div>
+        `;
+        bar.insertAdjacentElement('afterend', toolbar);
+
+        const table = card.querySelector('table');
+        const theadRow = table?.querySelector('thead tr');
+        if (theadRow && !theadRow.dataset.soActionCol) {
+            theadRow.dataset.soActionCol = '1';
+            theadRow.innerHTML = `
+                <th class="p-3 text-left">Bahan</th>
+                <th class="p-3 text-right">Stok Sistem</th>
+                <th class="p-3 text-right">Stok Fisik</th>
+                <th class="p-3 text-center">Konflik</th>
+                <th class="p-3 text-center">Aksi</th>
+            `;
+        }
+    }
+
+    function updateSoLocButtons() {
+        document.querySelectorAll('.so-loc-btn').forEach(btn => {
+            const active = btn.dataset.soLoc === activeSoLocation;
+            btn.className = active
+                ? 'so-loc-btn px-3 py-1.5 rounded-xl font-bold bg-[#2B1E1A] text-[#F7C643]'
+                : 'so-loc-btn px-3 py-1.5 rounded-xl font-semibold bg-[#FAF5EC] text-[#5C4740] border border-[#DFD2BE]';
+        });
+    }
+
+    window.switchSoLocation = function (loc) {
+        if (!['OUTLET_ITB', 'CK'].includes(loc)) return;
+        activeSoLocation = loc;
+        updateSoLocButtons();
+        renderSoTableV2();
+    };
+
+    window.openAddSoRowModal = function () {
+        const names = (stateV2.ingredients || []).map(i => i.name).join(', ');
+        const picked = prompt(`Nama bahan/item SO (${LOC_LABELS[activeSoLocation]}):\nContoh: ${names.slice(0, 120)}`, '');
+        if (!picked || !picked.trim()) return;
+        const cleanName = picked.trim();
+        const match = (stateV2.ingredients || []).find(i => i.name.toLowerCase() === cleanName.toLowerCase());
+        const physRaw = prompt(`Stok fisik (${match?.unit || 'unit'}):`, match ? String(match.stock) : '0');
+        if (physRaw === null) return;
+        const phys = Math.max(0, parseFloat(physRaw) || 0);
+        const rows = getActiveRows();
+        const existing = rows.find(r => r.name.toLowerCase() === cleanName.toLowerCase());
+        if (existing) {
+            existing.physStock = phys;
+        } else {
+            rows.unshift({
+                id: match?.id || ('MAN-' + Date.now().toString().slice(-4)),
+                name: match?.name || cleanName,
+                unit: match?.unit || 'unit',
+                systemStock: match ? Number(match.stock || 0) : phys,
+                physStock: phys
+            });
+        }
+        renderSoTableV2();
+        if (typeof showToast === 'function') showToast(`Item "${cleanName}" ditambahkan ke SO.`);
+    };
+
+    window.removeSoRow = function (idx) {
+        const rows = getActiveRows();
+        const removed = rows[idx];
+        if (!removed) return;
+        rows.splice(idx, 1);
+        renderSoTableV2();
+        if (typeof showToast === 'function') showToast(`Baris "${removed.name}" dihapus dari daftar SO.`);
+    };
+
+    function renderSoTableV2() {
+        injectSoToolbarExtras();
+        updateSoLocButtons();
+        const tbody = document.getElementById('opname-tbody');
+        if (!tbody) return;
+        const rows = getActiveRows();
+
+        tbody.innerHTML = rows.map((r, idx) => {
+            const diff = Number(r.physStock || 0) - Number(r.systemStock || 0);
+            const conflictText = diff === 0 ? '-' : (diff > 0 ? `+${diff}` : `${diff}`);
+            const conflictCls = diff === 0 ? 'text-[#7D665E]' : 'text-[#B80F0A] font-bold';
+            return `
+                <tr>
+                    <td class="p-3 font-bold">${r.name} <span class="text-[10px] font-normal text-[#7D665E]">(${r.unit})</span></td>
+                    <td class="p-3 text-right">${r.systemStock}</td>
+                    <td class="p-3 text-right">
+                        <input id="opname-phys-${r.id}" type="number" step="any" min="0" value="${r.physStock}"
+                            onchange="onSoRowPhysChange(${idx}, this.value)"
+                            class="w-24 border rounded px-2 py-1 text-right">
+                    </td>
+                    <td class="p-3 text-center ${conflictCls}">${conflictText}</td>
+                    <td class="p-3 text-center">
+                        <button type="button" onclick="removeSoRow(${idx})"
+                            class="px-2.5 py-1 rounded-lg bg-rose-50 text-[#B80F0A] border border-rose-200 text-[10px] font-bold">
+                            Hapus
+                        </button>
+                    </td>
+                </tr>
+            `;
+        }).join('') || `<tr><td colspan="5" class="p-4 text-center text-[#7D665E]">Kosong. Klik <strong>+ Tambah Item SO</strong> atau <strong>Import Data</strong>.</td></tr>`;
+
+        const meta = document.getElementById('so-period-meta');
+        const period = currentSoPeriod();
+        const snap = stateV2.soLocations?.[activeSoLocation]?.[period];
+        const periodLabels = { DAILY: 'SO Harian', WEEKLY: 'SO Mingguan', MONTHLY: 'SO Bulanan' };
+        if (meta) {
+            meta.innerHTML = `Lokasi: <strong>${LOC_LABELS[activeSoLocation]}</strong> &bull; Periode: <strong>${periodLabels[period]}</strong>` +
+                (snap?.savedAt ? ` &bull; Terakhir simpan: ${snap.savedAt}` : ' &bull; Belum ada snapshot tersimpan');
+        }
+    }
+
+    window.onSoRowPhysChange = function (idx, val) {
+        const rows = getActiveRows();
+        if (!rows[idx]) return;
+        rows[idx].physStock = Math.max(0, parseFloat(val) || 0);
+        renderSoTableV2();
+    };
+
+    window.downloadSoTemplateCsv = function () {
+        const rows = getActiveRows();
+        const header = ['kode_bahan', 'nama_bahan', 'lokasi', 'periode', 'satuan', 'stok_fisik'];
+        const loc = LOC_LABELS[activeSoLocation];
+        const period = currentSoPeriod();
+        const body = rows.map(r => [r.id, r.name, loc, period, r.unit, r.physStock]);
+        const lines = [
+            header.join(';'),
+            ...body.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';'))
+        ];
+        const blob = new Blob(['\uFEFFsep=;\r\n' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `template-so-${activeSoLocation.toLowerCase()}-${period.toLowerCase()}.csv`;
+        a.click();
+    };
+
+    window.downloadSoTemplateXlsx = function () {
+        if (!window.XLSX) return downloadSoTemplateCsv();
+        const rows = getActiveRows();
+        const loc = LOC_LABELS[activeSoLocation];
+        const period = currentSoPeriod();
+        const data = rows.map(r => ({
+            kode_bahan: r.id,
+            nama_bahan: r.name,
+            lokasi: loc,
+            periode: period,
+            satuan: r.unit,
+            stok_fisik: r.physStock
+        }));
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), 'Stock_Opname');
+        XLSX.writeFile(wb, `template-so-${activeSoLocation.toLowerCase()}-${period.toLowerCase()}.xlsx`);
+    };
+
+    function applyImportedSoRows(parsedRows) {
+        const rows = getActiveRows();
+        const locStocks = stateV2.soLocations[activeSoLocation].stocks;
+        let updated = 0;
+
+        parsedRows.forEach(item => {
+            const code = String(item.kode_bahan || item.id || '').trim().toUpperCase();
+            const name = String(item.nama_bahan || item.name || '').trim();
+            const phys = Math.max(0, Number(item.stok_fisik ?? item.physStock ?? 0));
+            if (!code && !name) return;
+
+            let target = rows.find(r => (code && r.id.toUpperCase() === code) || (name && r.name.toLowerCase() === name.toLowerCase()));
+            if (!target) {
+                const ing = (stateV2.ingredients || []).find(i => (code && i.id.toUpperCase() === code) || (name && i.name.toLowerCase() === name.toLowerCase()));
+                target = {
+                    id: ing?.id || code || ('IMP-' + Date.now().toString().slice(-4)),
+                    name: ing?.name || name,
+                    unit: String(item.satuan || ing?.unit || 'unit'),
+                    systemStock: ing ? Number(ing.stock || 0) : phys,
+                    physStock: phys
+                };
+                rows.unshift(target);
+            } else {
+                target.physStock = phys;
+            }
+
+            const ingMatch = (stateV2.ingredients || []).find(i => i.id === target.id || i.name.toLowerCase() === target.name.toLowerCase());
+            if (ingMatch) {
+                const diff = phys - Number(ingMatch.stock || 0);
+                if (diff !== 0) {
+                    stateV2.opnameLogs = stateV2.opnameLogs || [];
+                    stateV2.opnameLogs.unshift({
+                        timestamp: new Date().toLocaleString('id-ID'),
+                        ingredientId: ingMatch.id,
+                        location: LOC_LABELS[activeSoLocation],
+                        period: currentSoPeriod(),
+                        diffUnit: diff,
+                        diffValue: Math.round(diff * Number(ingMatch.unitCost || 0))
+                    });
+                }
+                ingMatch.stock = phys;
+                locStocks[ingMatch.id] = phys;
+            }
+            updated += 1;
+        });
+
+        const period = currentSoPeriod();
+        const snapMap = {};
+        rows.forEach(r => { snapMap[r.id] = r.physStock; });
+        stateV2.soLocations[activeSoLocation][period] = {
+            period,
+            location: activeSoLocation,
+            savedAt: new Date().toLocaleString('id-ID'),
+            items: snapMap
+        };
+
+        if (typeof addAudit === 'function') {
+            addAudit('IMPORT_SO', `${LOC_LABELS[activeSoLocation]} / ${period} (${updated} item)`);
+        }
+        saveV2();
+        renderSoTableV2();
+        if (typeof renderDashboardV2 === 'function') renderDashboardV2();
+        if (typeof showToast === 'function') showToast(`Import SO selesai (${updated} item diperbarui).`);
+    }
+
+    window.handleImportSoFile = function (e) {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const isExcel = /\.xlsx?$/i.test(file.name);
+
+        if (isExcel && window.XLSX) {
+            const reader = new FileReader();
+            reader.onload = ev => {
+                const wb = XLSX.read(ev.target.result, { type: 'array' });
+                const firstSheet = wb.Sheets[wb.SheetNames[0]];
+                const rows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+                applyImportedSoRows(rows);
+            };
+            reader.readAsArrayBuffer(file);
+        } else {
+            const reader = new FileReader();
+            reader.onload = ev => {
+                const lines = String(ev.target.result || '').split(/\r?\n/).filter(l => l.trim() && !/^sep=/i.test(l));
+                if (lines.length < 2) return;
+                const sep = lines[0].includes(';') ? ';' : ',';
+                const headers = lines[0].split(sep).map(h => h.replace(/^"|"$/g, '').trim().toLowerCase());
+                const parsed = lines.slice(1).map(line => {
+                    const cols = line.split(sep).map(c => c.replace(/^"|"$/g, '').trim());
+                    const obj = {};
+                    headers.forEach((h, i) => { obj[h] = cols[i]; });
+                    return obj;
+                });
+                applyImportedSoRows(parsed);
+            };
+            reader.readAsText(file);
+        }
+        e.target.value = '';
+    };
+
+    const _origSaveOpnameLoc = window.saveOpname;
+    window.saveOpname = function () {
+        ensureSoLocState();
+        const rows = getActiveRows();
+        const period = currentSoPeriod();
+        const locStocks = stateV2.soLocations[activeSoLocation].stocks;
+        const snapMap = {};
+
+        rows.forEach(r => {
+            const input = document.getElementById('opname-phys-' + r.id);
+            const phys = input ? Math.max(0, parseFloat(input.value) || 0) : Number(r.physStock || 0);
+            r.physStock = phys;
+            snapMap[r.id] = phys;
+            locStocks[r.id] = phys;
+
+            const ing = (stateV2.ingredients || []).find(i => i.id === r.id || i.name.toLowerCase() === r.name.toLowerCase());
+            if (ing) {
+                const diff = phys - Number(ing.stock || 0);
+                if (diff !== 0) {
+                    stateV2.opnameLogs = stateV2.opnameLogs || [];
+                    stateV2.opnameLogs.unshift({
+                        timestamp: new Date().toLocaleString('id-ID'),
+                        ingredientId: ing.id,
+                        location: LOC_LABELS[activeSoLocation],
+                        period,
+                        diffUnit: diff,
+                        diffValue: Math.round(diff * Number(ing.unitCost || 0))
+                    });
+                }
+                ing.stock = phys;
+                r.systemStock = phys;
+            }
+        });
+
+        stateV2.soLocations[activeSoLocation][period] = {
+            period,
+            location: activeSoLocation,
+            savedAt: new Date().toLocaleString('id-ID'),
+            items: snapMap
+        };
+
+        if (typeof addAudit === 'function') {
+            addAudit('SAVE_SO_LOC', `${LOC_LABELS[activeSoLocation]} / ${period} (${rows.length} item)`);
+        }
+        saveV2();
+        renderSoTableV2();
+        if (typeof renderDashboardV2 === 'function') renderDashboardV2();
+        if (typeof showToast === 'function') showToast(`SO ${LOC_LABELS[activeSoLocation]} (${period}) disimpan.`);
+        if (typeof _origSaveOpnameLoc === 'function' && false) _origSaveOpnameLoc();
+    };
+
+    const _origRenderBOLoc = window.renderBackOfficeModules;
+    if (typeof _origRenderBOLoc === 'function') {
+        window.renderBackOfficeModules = function () {
+            _origRenderBOLoc();
+            renderSoTableV2();
+        };
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        injectSoToolbarExtras();
+        renderSoTableV2();
+    });
+})();
+    </script>
 </body>
 </html>
