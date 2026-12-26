@@ -2737,5 +2737,312 @@ renderAllV2();
     });
 })();
     </script>
+    <script>
+(function () {
+    const BOM_TEMPLATE_HEADERS = ['menu_id', 'menu_name', 'category', 'price', 'portions', 'add_pct', 'ingredient', 'used_qty', 'unit', 'pack_price', 'pack_qty'];
+    const BOM_TEMPLATE_SAMPLE = [
+        ['MNU-NEW', 'Matcha Latte Sejoli', 'Kopi & Minuman', 24000, 1, 10, 'Susu Fresh Milk', 180, 'ml', 20000, 1000],
+        ['MNU-NEW', 'Matcha Latte Sejoli', 'Kopi & Minuman', 24000, 1, 10, 'Gula Aren Cair', 20, 'ml', 30000, 1000]
+    ];
+
+    function triggerCsvDownload(filename, headers, rows) {
+        const lines = [
+            headers.join(';'),
+            ...rows.map(r => headers.map((_, idx) => `"${String(r[idx] ?? '').replace(/"/g, '""')}"`).join(';'))
+        ];
+        const blob = new Blob(['\uFEFFsep=;\r\n' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+    }
+
+    function upgradeExportModal() {
+        const select = document.getElementById('export-mode');
+        if (!select) return;
+
+        if (!select.querySelector('option[value="FULL_DASHBOARD_TO_VOID"]')) {
+            const extraOptions = [
+                ['FULL_DASHBOARD_TO_VOID', 'Lengkap: Dashboard + Penjualan + Summary + Stok + Procurement + Waste + SO + Audit + Void'],
+                ['DASHBOARD_ONLY', 'Dashboard KPI & Rekap Pembayaran'],
+                ['INVENTORY_ONLY', 'Inventori Bahan Baku & WAC'],
+                ['PROCUREMENT_ONLY', 'Procurement & Hutang Supplier'],
+                ['PRODUCTION_WASTE_ONLY', 'Produksi WIP & Waste'],
+                ['OPNAME_ONLY', 'Stock Opname & Selisih'],
+                ['AUDIT_ONLY', 'Audit Log Sistem']
+            ];
+            extraOptions.forEach(([val, label]) => {
+                const opt = document.createElement('option');
+                opt.value = val;
+                opt.textContent = label;
+                select.appendChild(opt);
+            });
+        }
+
+        const modalCard = select.closest('.max-w-md');
+        if (modalCard && !document.getElementById('export-format')) {
+            const fmtWrap = document.createElement('label');
+            fmtWrap.className = 'block font-bold text-[#4A3832]';
+            fmtWrap.innerHTML = `Format File
+                <select id="export-format" class="mt-1 w-full px-3 py-2 rounded-xl border border-[#DFD2BE] bg-white font-semibold">
+                    <option value="XLSX">Excel (.xlsx)</option>
+                    <option value="CSV">CSV (.csv)</option>
+                </select>
+            `;
+            select.parentElement.insertAdjacentElement('afterend', fmtWrap);
+        }
+    }
+
+    function buildExtraSheets(startDate, endDate) {
+        const orders = (stateV2.orders || []).filter(o => {
+            const d = o.createdDate || (typeof TODAY_KEY === 'function' ? TODAY_KEY() : '');
+            return (!startDate || d >= startDate) && (!endDate || d <= endDate);
+        });
+        const activeOrders = orders.filter(o => !['VOIDED', 'VOID_PENDING', 'VOID_APPROVED'].includes(String(o.status || '').toUpperCase()));
+        const rev = activeOrders.reduce((s, o) => s + (Number(o.total) || 0), 0);
+        const cogs = activeOrders.reduce((s, o) => s + (Number(o.cogsSnapshot) || 0), 0);
+        const wasteLoss = (stateV2.wastes || []).reduce((s, w) => s + (Number(w.lossValue) || 0), 0);
+        const stockVal = (stateV2.ingredients || []).reduce((s, i) => s + (Number(i.stock) || 0) * (Number(i.unitCost) || 0), 0);
+
+        const dashboardRows = [
+            { Metrik: 'Periode', Nilai: `${startDate || 'all'} s.d. ${endDate || 'all'}` },
+            { Metrik: 'Total Omzet Aktif', Nilai: rev },
+            { Metrik: 'Estimasi HPP', Nilai: cogs },
+            { Metrik: 'Laba Kotor', Nilai: rev - cogs },
+            { Metrik: 'Kerugian Waste', Nilai: wasteLoss },
+            { Metrik: 'Nilai Stok Gudang', Nilai: stockVal },
+            { Metrik: 'Jumlah Transaksi Aktif', Nilai: activeOrders.length }
+        ];
+
+        const inventoryRows = (stateV2.ingredients || []).map(i => ({
+            Kode: i.id,
+            'Nama Bahan': i.name,
+            Supplier: i.supplier || '-',
+            Satuan: i.unit || 'gr',
+            'Harga/Unit': Number(i.unitCost) || 0,
+            Stok: Number(i.stock) || 0,
+            'Min. Stok': Number(i.minStock) || 0,
+            'Nilai Stok': (Number(i.stock) || 0) * (Number(i.unitCost) || 0)
+        }));
+
+        const procurementRows = (stateV2.procurements || []).map(p => ({
+            ID: p.id,
+            Bahan: p.ingredientId,
+            Supplier: p.supplier || '-',
+            'Tgl Belanja': p.purchaseDate || '',
+            'No. Invoice': p.invoiceNo || '-',
+            'Jatuh Tempo': p.dueDate || '',
+            'Tgl Bayar': p.paymentDate || '',
+            Status: p.paymentStatus || 'LUNAS',
+            Qty: Number(p.qty) || 0,
+            Total: Number(p.totalCost) || 0,
+            'WAC Baru': Number(p.newWac) || 0
+        }));
+
+        const wasteRows = (stateV2.wastes || []).map(w => ({
+            ID: w.id,
+            Waktu: w.timestamp || '',
+            Bahan: w.ingredientId,
+            Qty: Number(w.qty) || 0,
+            Kerugian: Number(w.lossValue) || 0,
+            Alasan: w.reason || ''
+        }));
+
+        const opnameRows = (stateV2.opnameLogs || []).map(l => ({
+            Waktu: l.timestamp || '',
+            Bahan: l.ingredientId,
+            'Selisih Unit': Number(l.diffUnit) || 0,
+            'Selisih Nilai': Number(l.diffValue) || 0
+        }));
+
+        const auditRows = (stateV2.auditLogs || []).map(a => ({
+            Waktu: a.time || '',
+            Role: a.role || '',
+            Aksi: a.action || '',
+            Detail: a.detail || ''
+        }));
+
+        return { dashboardRows, inventoryRows, procurementRows, wasteRows, opnameRows, auditRows };
+    }
+
+    const _origRunExport = window.runExportWithRange;
+    window.runExportWithRange = function () {
+        const mode = document.getElementById('export-mode')?.value || 'ALL_SHEETS';
+        const fmt = document.getElementById('export-format')?.value || 'XLSX';
+        const startDate = document.getElementById('export-start-date')?.value || '';
+        const endDate = document.getElementById('export-end-date')?.value || '';
+        const tag = `${startDate || 'all'}_sd_${endDate || 'all'}`;
+
+        const standardModes = ['ALL_SHEETS', 'REAL_ONLY', 'VOID_ONLY'];
+        if (fmt === 'XLSX' && standardModes.includes(mode) && typeof _origRunExport === 'function' && mode === 'ALL_SHEETS') {
+            // Sisipkan sheet tambahan pada workbook jika tersedia, atau jalankan export standar
+        }
+
+        const extra = buildExtraSheets(startDate, endDate);
+        const sheetMap = {
+            DASHBOARD_ONLY: [['Dashboard', extra.dashboardRows]],
+            INVENTORY_ONLY: [['Inventori_WAC', extra.inventoryRows]],
+            PROCUREMENT_ONLY: [['Procurement', extra.procurementRows]],
+            PRODUCTION_WASTE_ONLY: [['Waste', extra.wasteRows]],
+            OPNAME_ONLY: [['Stock_Opname', extra.opnameRows]],
+            AUDIT_ONLY: [['Audit_Log', extra.auditRows]]
+        };
+
+        if (fmt === 'CSV' && !standardModes.includes(mode)) {
+            const entries = sheetMap[mode] || [['Dashboard', extra.dashboardRows]];
+            entries.forEach(([name, rows]) => {
+                const headers = rows.length ? Object.keys(rows[0]) : ['Info'];
+                const body = rows.length ? rows.map(r => headers.map(h => r[h])) : [['Tidak ada data']];
+                triggerCsvDownload(`sejoli-${name.toLowerCase()}-${tag}.csv`, headers, body);
+            });
+            if (typeof closeExportRangeModal === 'function') closeExportRangeModal();
+            return;
+        }
+
+        if (window.XLSX && mode === 'FULL_DASHBOARD_TO_VOID') {
+            const wb = XLSX.utils.book_new();
+            const orders = (stateV2.orders || []).filter(o => {
+                const d = o.createdDate || '';
+                return (!startDate || d >= startDate) && (!endDate || d <= endDate);
+            });
+            const realRows = [];
+            const voidRows = [];
+            const summaryMap = new Map();
+            orders.forEach(o => {
+                const isVoid = ['VOIDED', 'VOID_PENDING', 'VOID_APPROVED'].includes(String(o.status || '').toUpperCase());
+                (o.items || []).forEach(it => {
+                    const row = {
+                        'Tanggal Penjualan': o.createdDate || '',
+                        'Order ID': o.id,
+                        'Nama Item/Menu': it.name,
+                        Qty: Number(it.qty) || 0,
+                        'Harga Jual': Number(it.price) || 0,
+                        Status: o.status
+                    };
+                    if (isVoid) voidRows.push(row);
+                    else {
+                        realRows.push(row);
+                        summaryMap.set(it.name, (summaryMap.get(it.name) || 0) + (Number(it.qty) || 0));
+                    }
+                });
+            });
+            const summaryRows = Array.from(summaryMap.entries()).map(([name, qty], i) => ({ No: i + 1, 'Nama Item/Menu': name, Qty: qty }));
+            const sheets = [
+                ['Dashboard', extra.dashboardRows],
+                ['Penjualan_Real', realRows],
+                ['Summary_Produk', summaryRows],
+                ['Inventori_WAC', extra.inventoryRows],
+                ['Procurement', extra.procurementRows],
+                ['Waste', extra.wasteRows],
+                ['Stock_Opname', extra.opnameRows],
+                ['Audit_Log', extra.auditRows],
+                ['Void_Terpisah', voidRows]
+            ];
+            sheets.forEach(([name, rows]) => {
+                XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length ? rows : [{ Info: 'Tidak ada data' }]), name);
+            });
+            XLSX.writeFile(wb, `sejoli-lengkap-${tag}.xlsx`);
+            if (typeof addAudit === 'function') addAudit('EXPORT_FULL', tag);
+            if (typeof showToast === 'function') showToast('Laporan lengkap (.xlsx) diunduh.');
+            if (typeof closeExportRangeModal === 'function') closeExportRangeModal();
+            return;
+        }
+
+        if (window.XLSX && sheetMap[mode]) {
+            const wb = XLSX.utils.book_new();
+            sheetMap[mode].forEach(([name, rows]) => {
+                XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length ? rows : [{ Info: 'Tidak ada data' }]), name);
+            });
+            XLSX.writeFile(wb, `sejoli-${mode.toLowerCase()}-${tag}.xlsx`);
+            if (typeof closeExportRangeModal === 'function') closeExportRangeModal();
+            return;
+        }
+
+        if (typeof _origRunExport === 'function') _origRunExport();
+    };
+
+    function syncIngredientFormWithTemplate() {
+        const form = document.querySelector('#master-sub-ingredients form');
+        const supplierInput = document.getElementById('new-ing-supplier');
+        if (!form || supplierInput) return;
+
+        const nameInput = document.getElementById('new-ing-name');
+        const minInput = document.getElementById('new-ing-min');
+        if (nameInput) {
+            const s = document.createElement('input');
+            s.type = 'text';
+            s.id = 'new-ing-supplier';
+            s.placeholder = 'Supplier (sesuai template Excel)';
+            s.className = 'w-full px-3 py-2 rounded-xl border border-[#DFD2BE] text-xs outline-none';
+            nameInput.insertAdjacentElement('afterend', s);
+        }
+        if (minInput) {
+            minInput.placeholder = 'Min. Stok';
+        }
+
+        const _origAddIng = window.handleAddIngredient;
+        window.handleAddIngredient = function (e) {
+            const sup = (document.getElementById('new-ing-supplier')?.value || '').trim() || '-';
+            const prevLen = (stateV2.ingredients || []).length;
+            if (typeof _origAddIng === 'function') _origAddIng(e);
+            if ((stateV2.ingredients || []).length > prevLen) {
+                const last = stateV2.ingredients[stateV2.ingredients.length - 1];
+                last.supplier = sup;
+                saveV2();
+                if (typeof renderBackOfficeModules === 'function') renderBackOfficeModules();
+            }
+        };
+    }
+
+    window.downloadMenuBomTemplateCsv = function () {
+        triggerCsvDownload('template-bom-menu-baru.csv', BOM_TEMPLATE_HEADERS, BOM_TEMPLATE_SAMPLE);
+    };
+
+    window.downloadMenuBomTemplateXlsx = function () {
+        if (!window.XLSX) return downloadMenuBomTemplateCsv();
+        const wb = XLSX.utils.book_new();
+        const rows = BOM_TEMPLATE_SAMPLE.map(r => Object.fromEntries(BOM_TEMPLATE_HEADERS.map((h, i) => [h, r[i]])));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Template_BOM_Menu');
+        XLSX.writeFile(wb, 'template-bom-menu-baru.xlsx');
+    };
+
+    function injectMenuBomTemplateButtons() {
+        const header = document.querySelector('#master-sub-menus > div.p-5');
+        if (!header || document.getElementById('btn-bom-template-csv')) return;
+
+        const group = document.createElement('div');
+        group.className = 'flex flex-wrap items-center gap-2';
+        group.innerHTML = `
+            <button type="button" id="btn-bom-template-csv" onclick="downloadMenuBomTemplateCsv()"
+                class="px-3 py-2 rounded-xl bg-[#FAF5EC] hover:bg-[#F7C643]/25 border border-[#DFD2BE] text-[#2B1E1A] text-xs font-bold">
+                Template BOM (CSV)
+            </button>
+            <button type="button" id="btn-bom-template-xlsx" onclick="downloadMenuBomTemplateXlsx()"
+                class="px-3 py-2 rounded-xl bg-[#1f3a52] hover:opacity-95 text-white text-xs font-bold">
+                Template BOM (Excel)
+            </button>
+        `;
+        const addBtn = document.getElementById('btn-add-menu-bom');
+        if (addBtn) addBtn.insertAdjacentElement('beforebegin', group);
+        else header.appendChild(group);
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        upgradeExportModal();
+        syncIngredientFormWithTemplate();
+        injectMenuBomTemplateButtons();
+    });
+
+    const _origRenderBO3 = window.renderBackOfficeModules;
+    if (typeof _origRenderBO3 === 'function') {
+        window.renderBackOfficeModules = function () {
+            syncIngredientFormWithTemplate();
+            _origRenderBO3();
+            injectMenuBomTemplateButtons();
+            upgradeExportModal();
+        };
+    }
+})();
+    </script>
 </body>
 </html>
