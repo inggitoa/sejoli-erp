@@ -7374,5 +7374,36 @@ renderAllV2();
     window.addEventListener('load', () => setTimeout(runSafeHydration, 150), { once: true });
 })();
     </script>
+    <script>
+  (function () {
+    function fixSejoliState() {
+      window.stateV2 = window.stateV2 || {};
+      const s = window.stateV2;
+
+      const arrayKeys = [
+        'pos', 'sales', 'orders', 'purchaseOrders', 'posList',
+        'grns', 'receivings', 'deliveries', 'gds', 'transfers',
+        'purchases', 'expenses', 'ingredients', 'items', 'menus'
+      ];
+      for (const k of arrayKeys) {
+        if (!Array.isArray(s[k])) s[k] = [];
+      }
+
+      if (!s.locStocks || typeof s.locStocks !== 'object') s.locStocks = {};
+      for (const ing of s.ingredients) {
+        if (!ing || !ing.id) continue;
+        const cur = s.locStocks[ing.id];
+        const base = (cur && typeof cur === 'object') ? cur : {};
+        for (const loc of ['CK', 'OUTLET_ITB', 'TNG-01']) {
+          if (typeof base[loc] !== 'number' || Number.isNaN(base[loc])) base[loc] = 0;
+        }
+        s.locStocks[ing.id] = base;
+      }
+    }
+
+    fixSejoliState();
+    window.addEventListener('load', fixSejoliState);
+  })();
+    </script>
 </body>
 </html>
