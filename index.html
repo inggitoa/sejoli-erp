@@ -6666,5 +6666,456 @@ renderAllV2();
     document.addEventListener('DOMContentLoaded', injectP2PAndGdTab);
 })();
     </script>
+    <script>
+(function () {
+    const LOCS = ['CK', 'OUTLET_ITB'];
+
+    function ensureLocationLedger() {
+        if (!window.stateV2 || typeof stateV2 !== 'object') return;
+        stateV2.ingredients = Array.isArray(stateV2.ingredients) ? stateV2.ingredients : [];
+        stateV2.locStocks = stateV2.locStocks && typeof stateV2.locStocks === 'object' ? stateV2.locStocks : {};
+
+        stateV2.ingredients.forEach(ing => {
+            if (!ing || !ing.id) return;
+            if (!stateV2.locStocks[ing.id]) {
+                const total = Math.max(0, Number(ing.stock || 0));
+                stateV2.locStocks[ing.id] = {
+                    CK: total,
+                    OUTLET_ITB: 0
+                };
+            } else {
+                LOCS.forEach(loc => {
+                    stateV2.locStocks[ing.id][loc] = Math.max(0, Number(stateV2.locStocks[ing.id][loc] || 0));
+                });
+            }
+        });
+    }
+
+    function syncGlobalStockFromLedger(ingId) {
+        const ing = (stateV2.ingredients || []).find(i => i.id === ingId);
+        const ledger = stateV2.locStocks?.[ingId];
+        if (!ing || !ledger) return;
+        ing.stock = Number((Number(ledger.CK || 0) + Number(ledger.OUTLET_ITB || 0)).toFixed(4));
+    }
+
+    function adjustLocationStock(ingId, loc, delta) {
+        ensureLocationLedger();
+        if (!stateV2.locStocks[ingId]) {
+            stateV2.locStocks[ingId] = { CK: 0, OUTLET_ITB: 0 };
+        }
+        const cur = Number(stateV2.locStocks[ingId][loc] || 0);
+        stateV2.locStocks[ingId][loc] = Math.max(0, Number((cur + Number(delta || 0)).toFixed(4)));
+        syncGlobalStockFromLedger(ingId);
+    }
+
+    // 1. Hook tombol GRN & GD agar mutasi tepat pada lokasi CK / OUTLET_ITB
+    function patchLocationMutations() {
+        const btnRcv = document.getElementById('btn-create-rcv');
+        if (btnRcv && !btnRcv.dataset.locPatched) {
+            btnRcv.dataset.locPatched = '1';
+            btnRcv.addEventListener('click', function () {
+                setTimeout(() => {
+                    ensureLocationLedger();
+                    const latestGrn = (stateV2.receivings || [])[0];
+                    if (latestGrn && latestGrn.ingredientId && !latestGrn._locApplied) {
+                        // Koreksi dari global ke CK agar tidak dobel hitung
+                        const ing = (stateV2.ingredients || []).find(i => i.id === latestGrn.ingredientId);
+                        if (ing) {
+                            const qty = Number(latestGrn.qty || 0);
+                            const prevLedgerSum = Number(stateV2.locStocks[ing.id]?.CK || 0) + Number(stateV2.locStocks[ing.id]?.OUTLET_ITB || 0);
+                            if (Number(ing.stock || 0) > prevLedgerSum) {
+                                adjustLocationStock(ing.id, 'CK', qty);
+                            }
+                        }
+                        latestGrn._locApplied = true;
+                        if (typeof saveV2 === 'function') saveV2();
+                    }
+                }, 0);
+            }, true);
+        }
+
+        const btnGd = document.getElementById('btn-create-gd');
+        if (btnGd && !btnGd.dataset.locPatched) {
+            btnGd.dataset.locPatched = '1';
+            btnGd.addEventListener('click', function () {
+                setTimeout(() => {
+                    ensureLocationLedger();
+                    const latestGd = (stateV2.deliveries || [])[0];
+                    if (latestGd && latestGd.ingredientId && !latestGd._locApplied) {
+                        const qty = Number(latestGd.qty || 0);
+                        const from = latestGd.from || 'CK';
+                        const to = latestGd.to || 'OUTLET_ITB';
+                        adjustLocationStock(latestGd.ingredientId, from, -qty);
+                        adjustLocationStock(latestGd.ingredientId, to, qty);
+                        latestGd._locApplied = true;
+                        if (typeof saveV2 === 'function') saveV2();
+                    }
+                }, 0);
+            }, true);
+        }
+    }
+
+    // 2. Inject ringkasan saldo per lokasi di panel Goods Delivery
+    function renderLocationStockSummary() {
+        ensureLocationLedger();
+        const gdPanel = document.getElementById('p2p-panel-gd');
+        if (!gdPanel) return;
+
+        let box = document.getElementById('sejoli-loc-stock-summary');
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'sejoli-loc-stock-summary';
+            box.className = 'lg:col-span-3 bg-white rounded-2xl border border-[#EFE5D5] p-4';
+            gdPanel.appendChild(box);
+        }
+
+        const rows = (stateV2.ingredients || []).slice(0, 60).map(ing => {
+            const l = stateV2.locStocks[ing.id] || { CK: 0, OUTLET_ITB: 0 };
+            return `
+                <tr>
+                    <td class="p-2 font-mono font-bold">${ing.id}</td>
+                    <td class="p-2 font-bold">${ing.name}</td>
+                    <td class="p-2">${ing.itemType || 'RAW'}</td>
+                    <td class="p-2 font-mono">${Number(l.CK || 0)} ${ing.unit || ''}</td>
+                    <td class="p-2 font-mono">${Number(l.OUTLET_ITB || 0)} ${ing.unit || ''}</td>
+                    <td class="p-2 font-mono font-bold">${Number(ing.stock || 0)} ${ing.unit || ''}</td>
+                </tr>
+            `;
+        }).join('');
+
+        box.innerHTML = `
+            <div class="font-extrabold text-[#2B1E1A] mb-2">Saldo Stok per Lokasi (CK vs Outlet ITB)</div>
+            <div class="sejoli-table-scroll">
+                <table class="w-full text-left border-collapse">
+                    <thead><tr class="border-b border-[#EFE5D5] text-[10px] uppercase text-[#6E5850]">
+                        <th class="p-2">Kode</th><th class="p-2">Nama Item</th><th class="p-2">Tipe</th>
+                        <th class="p-2">CK</th><th class="p-2">Outlet ITB</th><th class="p-2">Total</th>
+                    </tr></thead>
+                    <tbody class="divide-y divide-[#FAF5EC]">${rows}</tbody>
+                </table>
+            </div>
+        `;
+    }
+
+    // 3. Tambahkan sheet PR_PO_GRN_GD ke export Excel jika XLSX tersedia
+    const _origExport = window.exportWipAuditExcel;
+    if (typeof _origExport === 'function' && !_origExport._sejoliP2pExported) {
+        const origWriteFile = window.XLSX?.writeFile;
+        const wrapped = function (...args) {
+            if (window.XLSX && typeof window.XLSX.writeFile === 'function') {
+                const backupWrite = window.XLSX.writeFile;
+                window.XLSX.writeFile = function (wb, filename, opts) {
+                    try {
+                        const docRows = [];
+                        (stateV2.prs || []).forEach(p => docRows.push({ jenis: 'PR', no_dok: p.id, ref: '', item: p.ingredientId, qty: p.qty, lokasi: `${p.location}`, status: p.status }));
+                        (stateV2.pos || []).forEach(p => docRows.push({ jenis: 'PO', no_dok: p.id, ref: p.prId, item: p.ingredientId, qty: p.qty, lokasi: p.supplier, status: p.status }));
+                        (stateV2.receivings || []).forEach(r => docRows.push({ jenis: 'GRN', no_dok: r.id, ref: r.poId, item: r.ingredientId, qty: r.qty, lokasi: 'CK', status: r.invoiceNo }));
+                        (stateV2.deliveries || []).forEach(d => docRows.push({ jenis: 'GD', no_dok: d.id, ref: '', item: d.ingredientId, qty: d.qty, lokasi: `${d.from}->${d.to}`, status: d.createdAt }));
+                        if (!wb.Sheets['PR_PO_GRN_GD']) {
+                            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(docRows.length ? docRows : [{}]), 'PR_PO_GRN_GD');
+                        }
+                    } catch (_) {}
+                    window.XLSX.writeFile = backupWrite;
+                    return backupWrite.call(this, wb, filename, opts);
+                };
+                void origWriteFile;
+            }
+            return _origExport.apply(this, args);
+        };
+        wrapped._sejoliP2pExported = true;
+        window.exportWipAuditExcel = wrapped;
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        ensureLocationLedger();
+        patchLocationMutations();
+        renderLocationStockSummary();
+        const obs = new MutationObserver(() => {
+            patchLocationMutations();
+            if (document.getElementById('p2p-panel-gd') && !document.getElementById('p2p-panel-gd').classList.contains('hidden')) {
+                renderLocationStockSummary();
+            }
+        });
+        obs.observe(document.body, { childList: true, subtree: true });
+    });
+})();
+    </script>
+    <script>
+(function () {
+    function checkAndConfirmGdStock() {
+        const btnGd = document.getElementById('btn-create-gd');
+        if (!btnGd || btnGd.dataset.stockGuardBound) return;
+        btnGd.dataset.stockGuardBound = '1';
+
+        btnGd.addEventListener('click', function (e) {
+            const from = document.getElementById('gd-from')?.value || 'CK';
+            const to = document.getElementById('gd-to')?.value || 'OUTLET_ITB';
+            const ingId = document.getElementById('gd-ing')?.value;
+            const qty = Math.max(0, parseFloat(document.getElementById('gd-qty')?.value) || 0);
+            if (!ingId || qty <= 0 || from === to) return;
+
+            const avail = Number(window.stateV2?.locStocks?.[ingId]?.[from] ?? 0);
+            if (avail < qty) {
+                const ing = (window.stateV2?.ingredients || []).find(i => i.id === ingId);
+                const label = ing ? `${ing.id} • ${ing.name}` : ingId;
+                const ok = window.confirm(
+                    `Saldo ${from} untuk ${label} hanya ${avail} (butuh ${qty}). Tetap proses Goods Delivery (akan jadi 0 / minus sementara)?`
+                );
+                if (!ok) {
+                    e.stopImmediatePropagation();
+                    e.preventDefault();
+                }
+            }
+        }, true);
+    }
+
+    const _origReset = window.resetDemoData;
+    if (typeof _origReset === 'function' && !_origReset._sejoliStage8) {
+        const wrappedReset = function (...args) {
+            const res = _origReset.apply(this, args);
+            if (window.stateV2 && typeof stateV2 === 'object') {
+                stateV2.locStocks = {};
+                stateV2.prs = [];
+                stateV2.pos = [];
+                stateV2.receivings = [];
+                stateV2.deliveries = [];
+                stateV2.opnameDirty = {};
+                stateV2.lastOpnameCounts = {};
+                stateV2.syncQueue = [];
+                stateV2.lastLocalUpdate = Date.now();
+            }
+            if (typeof saveV2 === 'function') saveV2();
+            return res;
+        };
+        wrappedReset._sejoliStage8 = true;
+        window.resetDemoData = wrappedReset;
+    }
+
+    window.exportP2pGdExcel = function () {
+        const dateTag = new Date().toISOString().slice(0, 10);
+        const prRows = (stateV2?.prs || []).map(p => ({
+            no_pr: p.id, item: p.ingredientId, qty: p.qty, lokasi: p.location, status: p.status, waktu: p.createdAt || ''
+        }));
+        const poRows = (stateV2?.pos || []).map(p => ({
+            no_po: p.id, no_pr: p.prId, supplier: p.supplier, item: p.ingredientId, qty: p.qty, sisa_qty: p.remainingQty, total_rp: p.totalCost, status: p.status
+        }));
+        const grnRows = (stateV2?.receivings || []).map(r => ({
+            no_grn: r.id, no_po: r.poId, item: r.ingredientId, qty: r.qty, invoice: r.invoiceNo, total_rp: r.totalCost, waktu: r.createdAt || ''
+        }));
+        const gdRows = (stateV2?.deliveries || []).map(d => ({
+            no_gd: d.id, dari: d.from, ke: d.to, item: d.ingredientId, qty: d.qty, waktu: d.createdAt || ''
+        }));
+        const locRows = (stateV2?.ingredients || []).map(ing => {
+            const l = stateV2?.locStocks?.[ing.id] || { CK: 0, OUTLET_ITB: 0 };
+            return {
+                kode: ing.id, nama: ing.name, tipe: ing.itemType || 'RAW',
+                stok_ck: l.CK ?? 0, stok_outlet_itb: l.OUTLET_ITB ?? 0, total_stok: ing.stock ?? 0
+            };
+        });
+
+        if (window.XLSX) {
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(prRows.length ? prRows : [{}]), 'PR');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(poRows.length ? poRows : [{}]), 'PO');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(grnRows.length ? grnRows : [{}]), 'GRN_Receiving');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(gdRows.length ? gdRows : [{}]), 'GD_Delivery');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(locRows.length ? locRows : [{}]), 'Stok_Lokasi');
+            XLSX.writeFile(wb, `sejoli-p2p-gd-${dateTag}.xlsx`);
+            return;
+        }
+
+        const headers = ['no_gd', 'dari', 'ke', 'item', 'qty', 'waktu'];
+        const csv = [
+            headers.join(';'),
+            ...gdRows.map(r => headers.map(h => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(';'))
+        ].join('\r\n');
+        const blob = new Blob(['\uFEFFsep=;\r\n' + csv], { type: 'text/csv;charset=utf-8;' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `sejoli-p2p-gd-${dateTag}.csv`;
+        a.click();
+    };
+
+    document.addEventListener('DOMContentLoaded', function () {
+        checkAndConfirmGdStock();
+        const obs = new MutationObserver(checkAndConfirmGdStock);
+        obs.observe(document.body, { childList: true, subtree: true });
+    });
+})();
+    </script>
+    <script>
+(function () {
+    function injectP2pExportButton() {
+        const wipCard = document.getElementById('sejoli-wip-history-card');
+        if (!wipCard || document.getElementById('btn-export-p2p-gd')) return;
+        const header = wipCard.querySelector('.flex.items-center.justify-between');
+        if (!header) return;
+
+        const btn = document.createElement('button');
+        btn.id = 'btn-export-p2p-gd';
+        btn.type = 'button';
+        btn.className = 'px-3 py-1.5 rounded-xl bg-[#2B1E1A] text-[#F7C643] font-bold ml-2';
+        btn.textContent = 'Export P2P & GD';
+        btn.onclick = () => {
+            if (typeof window.exportP2pGdExcel === 'function') window.exportP2pGdExcel();
+        };
+
+        const rightWrap = header.lastElementChild;
+        if (rightWrap && rightWrap.tagName === 'BUTTON') {
+            const box = document.createElement('div');
+            box.className = 'flex items-center gap-1.5 flex-wrap';
+            rightWrap.parentNode.insertBefore(box, rightWrap);
+            box.appendChild(rightWrap);
+            box.appendChild(btn);
+        } else {
+            header.appendChild(btn);
+        }
+    }
+
+    window.runSejoliHealthCheck = function () {
+        const s = window.stateV2 || {};
+        return {
+            hasState: Boolean(window.stateV2),
+            ingredients: (s.ingredients || []).length,
+            wipBoms: (s.wipBoms || []).length,
+            wipLogs: (s.wipLogs || []).length,
+            prs: (s.prs || []).length,
+            pos: (s.pos || []).length,
+            receivings: (s.receivings || []).length,
+            deliveries: (s.deliveries || []).length,
+            syncQueue: (s.syncQueue || []).length,
+            hasP2pTab: Boolean(document.getElementById('tab-p2p-gd')),
+            hasExportP2pGd: typeof window.exportP2pGdExcel === 'function',
+            hasExportWip: typeof window.exportWipAuditExcel === 'function'
+        };
+    };
+
+    const _origRenderBO = window.renderBackOfficeModules;
+    if (typeof _origRenderBO === 'function' && !_origRenderBO._sejoliStage9) {
+        const wrapped = function (...args) {
+            const res = _origRenderBO.apply(this, args);
+            injectP2pExportButton();
+            return res;
+        };
+        wrapped._sejoliStage9 = true;
+        window.renderBackOfficeModules = wrapped;
+    }
+
+    document.addEventListener('DOMContentLoaded', injectP2pExportButton);
+})();
+    </script>
+    <script>
+(function () {
+    window.exportSejoliBackupJson = function () {
+        const payload = {
+            exportedAt: new Date().toISOString(),
+            app: 'Sejoli ERP & POS - Kantin Sejoli ITB',
+            stateV2: window.stateV2 || {}
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `sejoli-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+    };
+
+    window.restoreSejoliBackupJson = function (file) {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function () {
+            try {
+                const parsed = JSON.parse(String(reader.result || '{}'));
+                const nextState = parsed.stateV2 || parsed;
+                if (!nextState || typeof nextState !== 'object') return;
+                window.stateV2 = nextState;
+                if (typeof saveV2 === 'function') saveV2();
+                if (typeof renderAllV2 === 'function') renderAllV2();
+                if (typeof showToast === 'function') showToast('Backup JSON Sejoli berhasil dipulihkan.');
+            } catch (_) {
+                if (typeof showToast === 'function') showToast('File backup JSON tidak valid.', 'error');
+            }
+        };
+        reader.readAsText(file);
+    };
+
+    window.getSejoliThesisMetrics = function () {
+        const s = window.stateV2 || {};
+        const ings = Array.isArray(s.ingredients) ? s.ingredients : [];
+        const locStocks = s.locStocks || {};
+
+        let totalStockValue = 0;
+        let ckValue = 0;
+        let outletValue = 0;
+        let varianceItems = 0;
+
+        const counts = s.lastOpnameCounts || {};
+        ings.forEach(ing => {
+            const cost = Number(ing.unitCost || 0);
+            const stock = Number(ing.stock || 0);
+            totalStockValue += stock * cost;
+
+            const l = locStocks[ing.id];
+            if (l) {
+                ckValue += Number(l.CK || 0) * cost;
+                outletValue += Number(l.OUTLET_ITB || 0) * cost;
+            }
+            if (Object.prototype.hasOwnProperty.call(counts, ing.id)) {
+                if (Number(counts[ing.id]) !== stock) varianceItems += 1;
+            }
+        });
+
+        return {
+            totalPr: (s.prs || []).length,
+            totalPo: (s.pos || []).length,
+            totalGrn: (s.receivings || []).length,
+            totalGd: (s.deliveries || []).length,
+            totalWipBoms: (s.wipBoms || []).length,
+            totalWipBatches: (s.wipLogs || []).length,
+            pendingSyncQueue: (s.syncQueue || []).length,
+            varianceItems,
+            totalStockValue: Math.round(totalStockValue),
+            ckStockValue: Math.round(ckValue),
+            outletStockValue: Math.round(outletValue)
+        };
+    };
+
+    function injectBackupControls() {
+        const wipCard = document.getElementById('sejoli-wip-history-card');
+        if (!wipCard || document.getElementById('sejoli-backup-bar')) return;
+
+        const bar = document.createElement('div');
+        bar.id = 'sejoli-backup-bar';
+        bar.className = 'mt-3 pt-3 border-t border-[#EFE5D5] flex flex-wrap items-center justify-between gap-2 text-[11px]';
+        bar.innerHTML = `
+            <span class="text-[#6E5850]">Backup darurat state lokal (untuk arsip uji coba / sidang):</span>
+            <div class="flex items-center gap-2">
+                <button type="button" onclick="exportSejoliBackupJson()"
+                    class="px-2.5 py-1.5 rounded-lg bg-[#FAF5EC] border border-[#DFD2BE] font-bold text-[#2B1E1A]">
+                    Backup JSON
+                </button>
+                <label class="px-2.5 py-1.5 rounded-lg bg-[#FAF5EC] border border-[#DFD2BE] font-bold text-[#2B1E1A] cursor-pointer">
+                    Restore JSON
+                    <input type="file" accept="application/json" class="hidden"
+                        onchange="restoreSejoliBackupJson(this.files && this.files[0]); this.value='';">
+                </label>
+            </div>
+        `;
+        wipCard.appendChild(bar);
+    }
+
+    const _origRenderBO = window.renderBackOfficeModules;
+    if (typeof _origRenderBO === 'function' && !_origRenderBO._sejoliStage10) {
+        const wrapped = function (...args) {
+            const res = _origRenderBO.apply(this, args);
+            injectBackupControls();
+            return res;
+        };
+        wrapped._sejoliStage10 = true;
+        window.renderBackOfficeModules = wrapped;
+    }
+
+    document.addEventListener('DOMContentLoaded', injectBackupControls);
+})();
+    </script>
 </body>
 </html>
