@@ -7117,5 +7117,91 @@ renderAllV2();
     document.addEventListener('DOMContentLoaded', injectBackupControls);
 })();
     </script>
+    <script>
+(function () {
+    // 1. Patch aman untuk selector '.space-y-3, .space-y-2.5' pada injectWipBomSection jika masih ter-trigger
+    const origQuerySelector = Element.prototype.querySelector;
+    if (!Element.prototype._sejoliSafeQs) {
+        Element.prototype._sejoliSafeQs = true;
+        Element.prototype.querySelector = function (selector) {
+            if (typeof selector === 'string' && selector.includes('.space-y-2.5')) {
+                const fixed = selector.replace(/\.space-y-2\.5/g, '.space-y-2\\.5');
+                try {
+                    return origQuerySelector.call(this, fixed);
+                } catch (_) {
+                    return null;
+                }
+            }
+            return origQuerySelector.call(this, selector);
+        };
+    }
+
+    // 2. Perbaiki penempatan tombol PR / PO / Receiving / GD di sidebar tanpa NotFoundError
+    function repairP2pSidebarButton() {
+        const btn = document.getElementById('nav-btn-p2p-gd');
+        const tab = document.getElementById('tab-p2p-gd');
+        const aside = document.querySelector('aside');
+        if (!aside) return;
+
+        if (!btn) {
+            const newBtn = document.createElement('button');
+            newBtn.id = 'nav-btn-p2p-gd';
+            newBtn.type = 'button';
+            newBtn.className = 'w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-[#EFE5D5] hover:bg-white/10 flex items-center justify-between mt-1';
+            newBtn.innerHTML = '<span>PR / PO / Receiving / GD</span><span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F7C643] text-[#2B1E1A]">NEW</span>';
+            newBtn.onclick = function () {
+                if (typeof window.openP2PAndGdTab === 'function') {
+                    window.openP2PAndGdTab();
+                } else if (tab) {
+                    document.querySelectorAll('main > section[id^="tab-"]').forEach(s => s.classList.add('hidden'));
+                    tab.classList.remove('hidden');
+                }
+            };
+
+            const exportBtn = Array.from(aside.querySelectorAll('button')).find(b => /export laporan/i.test(b.textContent || ''));
+            if (exportBtn && exportBtn.parentNode) {
+                exportBtn.parentNode.insertBefore(newBtn, exportBtn);
+            } else {
+                const nav = aside.querySelector('nav') || aside;
+                nav.appendChild(newBtn);
+            }
+        }
+    }
+
+    // 3. Guard anti-crash pada renderBackOfficeModules & renderAllV2 agar tidak mematikan UI saat ada patch lama
+    ['renderBackOfficeModules', 'renderAllV2'].forEach(fnName => {
+        const fn = window[fnName];
+        if (typeof fn !== 'function' || fn._sejoliCrashGuard) return;
+        const guarded = function (...args) {
+            try {
+                return fn.apply(this, args);
+            } catch (err) {
+                if (!/\.space-y-2\.5|insertBefore/i.test(String(err && err.message || ''))) {
+                    console.warn(`[Sejoli guard] ${fnName}:`, err);
+                }
+                repairP2pSidebarButton();
+            }
+        };
+        guarded._sejoliCrashGuard = true;
+        window[fnName] = guarded;
+    });
+
+    function runRepair() {
+        repairP2pSidebarButton();
+        const wipPanel = document.getElementById('sejoli-wip-bom-panel');
+        const prodTab = document.getElementById('tab-production');
+        if (prodTab && !wipPanel && typeof window.renderBackOfficeModules === 'function') {
+            try { window.renderBackOfficeModules(); } catch (_) {}
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', runRepair);
+    } else {
+        runRepair();
+    }
+    setTimeout(runRepair, 300);
+})();
+    </script>
 </body>
 </html>
