@@ -7300,5 +7300,79 @@ renderAllV2();
     }
 })();
     </script>
+    <script>
+(function () {
+    if (window.__sejoliStateGuardV2) return;
+    window.__sejoliStateGuardV2 = true;
+
+    function hydrateStateV2Safe() {
+        if (!window.stateV2 || typeof window.stateV2 !== 'object') {
+            window.stateV2 = {};
+        }
+        const s = window.stateV2;
+        if (!Array.isArray(s.ingredients)) s.ingredients = [];
+        if (!Array.isArray(s.prs)) s.prs = [];
+        if (!Array.isArray(s.pos)) s.pos = [];
+        if (!Array.isArray(s.receivings)) s.receivings = [];
+        if (!Array.isArray(s.deliveries)) s.deliveries = [];
+        if (!Array.isArray(s.wipBoms)) s.wipBoms = [];
+        if (!Array.isArray(s.wipLogs)) s.wipLogs = [];
+        if (!Array.isArray(s.procurements)) s.procurements = [];
+        if (!Array.isArray(s.syncQueue)) s.syncQueue = [];
+        if (!s.locStocks || typeof s.locStocks !== 'object') s.locStocks = {};
+        if (!s.opnameDirty || typeof s.opnameDirty !== 'object') s.opnameDirty = {};
+        if (!s.lastOpnameCounts || typeof s.lastOpnameCounts !== 'object') s.lastOpnameCounts = {};
+
+        s.ingredients.forEach(ing => {
+            if (!ing || !ing.id) return;
+            if (!s.locStocks[ing.id] || typeof s.locStocks[ing.id] !== 'object') {
+                const total = Math.max(0, Number(ing.stock || 0));
+                s.locStocks[ing.id] = { CK: total, OUTLET_ITB: 0 };
+            } else {
+                s.locStocks[ing.id].CK = Math.max(0, Number(s.locStocks[ing.id].CK || 0));
+                s.locStocks[ing.id].OUTLET_ITB = Math.max(0, Number(s.locStocks[ing.id].OUTLET_ITB || 0));
+            }
+        });
+        return s;
+    }
+
+    function wrapIfExists(fnName) {
+        const fn = window[fnName];
+        if (typeof fn !== 'function' || fn._sejoliHydrated) return;
+        const wrapped = function (...args) {
+            hydrateStateV2Safe();
+            try {
+                return fn.apply(this, args);
+            } catch (err) {
+                console.warn(`[Sejoli state guard] ${fnName}:`, err);
+            }
+        };
+        wrapped._sejoliHydrated = true;
+        window[fnName] = wrapped;
+    }
+
+    function runSafeHydration() {
+        hydrateStateV2Safe();
+        wrapIfExists('renderP2PAndGdTables');
+        wrapIfExists('renderLocationStockSummary');
+        wrapIfExists('renderBackOfficeModules');
+        wrapIfExists('renderAllV2');
+
+        if (typeof window.renderP2PAndGdTables === 'function') {
+            window.renderP2PAndGdTables();
+        }
+        if (typeof window.renderLocationStockSummary === 'function') {
+            window.renderLocationStockSummary();
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => setTimeout(runSafeHydration, 50), { once: true });
+    } else {
+        setTimeout(runSafeHydration, 50);
+    }
+    window.addEventListener('load', () => setTimeout(runSafeHydration, 150), { once: true });
+})();
+    </script>
 </body>
 </html>
