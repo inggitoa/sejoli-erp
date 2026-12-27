@@ -8152,7 +8152,180 @@ renderAllV2();
     clearTimeout(t);
     t = setTimeout(enhancePRActions, 160);
   };
+  function ensureStockLedgerSchema() {
+    window.stateV2 = window.stateV2 || {};
+    const s = window.stateV2;
+
+    for (const k of [
+      'ingredients', 'prs', 'pos', 'grns', 'gds',
+      'stockMovements', 'wasteLogs', 'stockOpnames'
+    ]) {
+      if (!Array.isArray(s[k])) s[k] = [];
+    }
+
+    if (!s.locStocks || typeof s.locStocks !== 'object') s.locStocks = {};
+    if (!s.inTransit || typeof s.inTransit !== 'object') s.inTransit = {};
+
+    for (const ing of s.ingredients) {
+      if (!ing || !ing.id) continue;
+
+      if (!s.locStocks[ing.id] || typeof s.locStocks[ing.id] !== 'object') {
+        s.locStocks[ing.id] = {};
+      }
+      if (!s.inTransit[ing.id] || typeof s.inTransit[ing.id] !== 'object') {
+        s.inTransit[ing.id] = {};
+      }
+
+      for (const loc of ['CK', 'OUTLET_ITB', 'TNG-01', 'SCM']) {
+        if (typeof s.locStocks[ing.id][loc] !== 'number' || Number.isNaN(s.locStocks[ing.id][loc])) {
+          s.locStocks[ing.id][loc] = 0;
+        }
+        if (typeof s.inTransit[ing.id][loc] !== 'number' || Number.isNaN(s.inTransit[ing.id][loc])) {
+          s.inTransit[ing.id][loc] = 0;
+        }
+      }
+    }
+  }
+
+  function persistSejoliState() {
+    try {
+      if (typeof window.saveStateV2 === 'function') window.saveStateV2();
+      else if (typeof window.saveState === 'function') window.saveState();
+      localStorage.setItem('sejoli_erp_state_v2', JSON.stringify(window.stateV2));
+    } catch (_) {}
+  }
+
+  function applyStockMovement({ itemId, loc, delta, bucket = 'AVAILABLE', reason, refId, note = '' }) {
+    ensureStockLedgerSchema();
+    const qty = Number(delta || 0);
+    if (!itemId || !loc || !Number.isFinite(qty) || qty === 0) {
+      return { ok: false, error: 'Parameter mutasi stok tidak valid.' };
+    }
+
+    const targetLedger = bucket === 'TRANSIT' ? window.stateV2.inTransit : window.stateV2.locStocks;
+    targetLedger[itemId] = targetLedger[itemId] || {};
+    const prevQty = Number(targetLedger[itemId][loc] || 0);
+    const nextQty = prevQty + qty;
+
+    if (nextQty < 0 && reason !== 'OPNAME_ADJ') {
+      return {
+        ok: false,
+        error: `Stok ${bucket} ${itemId} di ${loc} tidak cukup (${prevQty} vs ${qty}).`
+      };
+    }
+
+    targetLedger[itemId][loc] = nextQty;
+
+    const entry = {
+      id: `MOV-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      itemId,
+      loc,
+      bucket,
+      delta: qty,
+      prevQty,
+      nextQty,
+      reason: reason || 'MANUAL',
+      refId: refId || '-',
+      note,
+      at: new Date().toISOString()
+    };
+
+    window.stateV2.stockMovements.unshift(entry);
+    persistSejoliState();
+    return { ok: true, entry };
+  }
+
+  function dispatchGD(gd) {
+    if (!gd || gd.status !== 'DRAFT') {
+      return { ok: false, error: 'GD hanya bisa dikirim dari DRAFT.' };
+    }
+
+    for (const row of gd.items || []) {
+      const outRes = applyStockMovement({
+        itemId: row.itemId,
+        loc: gd.fromLoc,
+        delta: -Math.abs(Number(row.qtySent || 0)),
+        bucket: 'AVAILABLE',
+        reason: 'GD_DISPATCH',
+        refId: gd.id
+      });
+      if (!outRes.ok) return outRes;
+
+      applyStockMovement({
+        itemId: row.itemId,
+        loc: gd.toLoc,
+        delta: Math.abs(Number(row.qtySent || 0)),
+        bucket: 'TRANSIT',
+        reason: 'GD_DISPATCH',
+        refId: gd.id
+      });
+    }
+
+    gd.status = 'IN_TRANSIT';
+    gd.dispatchedAt = new Date().toISOString();
+    persistSejoliState();
+    return { ok: true, gd };
+  }
+
+  function receiveGD(gd, receivedMap = {}) {
+    if (!gd || gd.status !== 'IN_TRANSIT') {
+      return { ok: false, error: 'GD hanya bisa diterima saat IN_TRANSIT.' };
+    }
+
+    const notes = [];
+    for (const row of gd.items || []) {
+      const sent = Math.abs(Number(row.qtySent || 0));
+      const rec = Math.max(0, Number(receivedMap[row.itemId] ?? sent));
+      row.qtyReceived = rec;
+
+      applyStockMovement({
+        itemId: row.itemId,
+        loc: gd.toLoc,
+        delta: -sent,
+        bucket: 'TRANSIT',
+        reason: 'GD_RECEIVE',
+        refId: gd.id
+      });
+
+      applyStockMovement({
+        itemId: row.itemId,
+        loc: gd.toLoc,
+        delta: rec,
+        bucket: 'AVAILABLE',
+        reason: 'GD_RECEIVE',
+        refId: gd.id
+      });
+
+      if (rec < sent) {
+        notes.push(`${row.itemId}: kurang ${sent - rec} ${row.unit || ''}`.trim());
+      }
+    }
+
+    gd.shortageNote = notes.join('; ');
+    gd.status = 'RECEIVED';
+    gd.receivedAt = new Date().toISOString();
+    persistSejoliState();
+    return { ok: true, gd };
+  }
+
+  window.ensureStockLedgerSchema = ensureStockLedgerSchema;
+  window.persistSejoliState = persistSejoliState;
+  window.applyStockMovement = applyStockMovement;
+  window.dispatchGD = dispatchGD;
+  window.receiveGD = receiveGD;
+
   let timer;
+  const runAll = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (typeof ensureStockLedgerSchema === 'function') ensureStockLedgerSchema();
+      if (typeof ensureP2PState === 'function') ensureP2PState();
+      if (typeof syncPRForm === 'function') syncPRForm();
+      if (typeof syncPRTable === 'function') syncPRTable();
+      if (typeof enhancePRActions === 'function') enhancePRActions();
+    }, 150);
+  };
+    let timer;
   const runAll = () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
