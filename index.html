@@ -8162,7 +8162,6 @@ renderAllV2();
       if (typeof enhancePRActions === 'function') enhancePRActions();
     }, 150);
   };
-
   window.addEventListener('load', () => {
     runAll();
     new MutationObserver(runAll).observe(document.body, { childList: true, subtree: true });
