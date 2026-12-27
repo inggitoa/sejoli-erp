@@ -4378,5 +4378,99 @@ renderAllV2();
     });
 })();
     </script>
+    <style id="sejoli-table-scroll-style">
+    .sejoli-table-scroll {
+        width: 100%;
+        max-width: 100%;
+        max-height: 62vh;
+        overflow: auto !important;
+        scrollbar-gutter: stable both-edges;
+        -webkit-overflow-scrolling: touch;
+        border-radius: 0.75rem;
+    }
+    .sejoli-table-scroll::-webkit-scrollbar {
+        width: 10px;
+        height: 10px;
+    }
+    .sejoli-table-scroll::-webkit-scrollbar-track {
+        background: #FAF5EC;
+        border-radius: 999px;
+    }
+    .sejoli-table-scroll::-webkit-scrollbar-thumb {
+        background: #C4A99A;
+        border-radius: 999px;
+        border: 2px solid #FAF5EC;
+    }
+    .sejoli-table-scroll::-webkit-scrollbar-thumb:hover {
+        background: #8F0A06;
+    }
+    .sejoli-table-scroll thead th {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background: #FAF5EC;
+        white-space: nowrap;
+    }
+    .sejoli-table-scroll tbody td {
+        white-space: nowrap;
+    }
+    #tab-procurement .grid > div:last-child {
+        min-width: 0;
+    }
+</style>
+
+<script>
+(function () {
+    function wrapTablesWithScroll() {
+        document.querySelectorAll('table').forEach(table => {
+            const parent = table.parentElement;
+            if (!parent) return;
+
+            if (parent.classList.contains('sejoli-table-scroll')) {
+                return;
+            }
+
+            const isOverflowWrapper =
+                parent.classList.contains('overflow-x-auto') ||
+                parent.classList.contains('overflow-y-auto') ||
+                parent.classList.contains('overflow-auto');
+
+            if (isOverflowWrapper) {
+                parent.classList.add('sejoli-table-scroll');
+                parent.style.maxHeight = parent.style.maxHeight || '62vh';
+                parent.style.overflow = 'auto';
+            } else {
+                const wrapper = document.createElement('div');
+                wrapper.className = 'sejoli-table-scroll';
+                parent.insertBefore(wrapper, table);
+                wrapper.appendChild(table);
+            }
+        });
+    }
+
+    const _origRenderAll = window.renderAllV2;
+    if (typeof _origRenderAll === 'function') {
+        window.renderAllV2 = function () {
+            _origRenderAll();
+            wrapTablesWithScroll();
+        };
+    }
+
+    const _origRenderBO = window.renderBackOfficeModules;
+    if (typeof _origRenderBO === 'function') {
+        window.renderBackOfficeModules = function () {
+            _origRenderBO();
+            wrapTablesWithScroll();
+        };
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        wrapTablesWithScroll();
+        const obs = new MutationObserver(() => wrapTablesWithScroll());
+        obs.observe(document.body, { childList: true, subtree: true });
+    });
+})();
+    </script>
+    
 </body>
 </html>
