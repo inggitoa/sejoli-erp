@@ -3944,5 +3944,439 @@ renderAllV2();
     }
 })();
     </script>
+    <!-- Modal Edit Pembayaran Procurement -->
+<div id="proc-edit-pay-modal" class="fixed inset-0 bg-[#2B1E1A]/60 z-50 hidden items-center justify-center p-4">
+    <div class="bg-white w-full max-w-sm rounded-2xl border border-[#EFE5D5] shadow-2xl p-5 space-y-3 text-xs">
+        <div class="flex items-center justify-between border-b border-[#EFE5D5] pb-2">
+            <div>
+                <div class="text-[10px] uppercase tracking-wider font-bold text-[#B80F0A]">Edit Pembayaran</div>
+                <h3 id="proc-edit-title" class="font-extrabold text-sm text-[#2B1E1A]">PRC-0000</h3>
+            </div>
+            <button type="button" onclick="closeProcEditModal()" class="text-xl font-bold text-[#6E5850]">&times;</button>
+        </div>
+
+        <input type="hidden" id="proc-edit-id">
+
+        <div>
+            <label class="block font-bold text-[#4A3832] mb-1">No. Invoice</label>
+            <input type="text" id="proc-edit-invoice" class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] outline-none">
+        </div>
+        <div>
+            <label class="block font-bold text-[#4A3832] mb-1">Jatuh Tempo</label>
+            <input type="date" id="proc-edit-due" class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] outline-none">
+        </div>
+        <div>
+            <label class="block font-bold text-[#4A3832] mb-1">Status Pembayaran</label>
+            <select id="proc-edit-status" onchange="syncProcEditDateState()" class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] bg-white outline-none">
+                <option value="BELUM_LUNAS">Belum Lunas</option>
+                <option value="LUNAS">Lunas</option>
+            </select>
+        </div>
+        <div>
+            <label class="block font-bold text-[#4A3832] mb-1">Tanggal Pembayaran</label>
+            <input type="date" id="proc-edit-paydate" class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] outline-none">
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 pt-2">
+            <button type="button" onclick="closeProcEditModal()" class="py-2.5 rounded-xl border border-[#DFD2BE] font-bold text-[#5C4740]">Batal</button>
+            <button type="button" onclick="saveProcEditModal()" class="py-2.5 rounded-xl bg-[#B80F0A] text-white font-extrabold">Simpan Perubahan</button>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    const PAY_HEADERS = ['id', 'bahan', 'supplier', 'tgl_belanja', 'no_invoice', 'jatuh_tempo', 'status_bayar', 'tgl_bayar', 'total_rp'];
+
+    function todayKey() {
+        return typeof TODAY_KEY === 'function' ? TODAY_KEY() : new Date().toISOString().slice(0, 10);
+    }
+
+    function calcUnpaidSummary() {
+        const list = Array.isArray(stateV2.procurements) ? stateV2.procurements : [];
+        const unpaid = list.filter(p => String(p.paymentStatus || 'LUNAS').toUpperCase() !== 'LUNAS');
+        const totalDebt = unpaid.reduce((sum, p) => sum + (Number(p.totalCost) || 0), 0);
+        return { totalDebt, count: unpaid.length };
+    }
+
+    function calcLeadTime(p) {
+        const start = p.purchaseDate;
+        const end = String(p.paymentStatus || '').toUpperCase() === 'LUNAS' ? (p.paymentDate || p.dueDate) : p.dueDate;
+        if (!start || !end) return '-';
+        const d1 = new Date(start + 'T00:00:00');
+        const d2 = new Date(end + 'T00:00:00');
+        if (isNaN(d1) || isNaN(d2)) return '-';
+        return `${Math.round((d2 - d1) / 86400000)} hari`;
+    }
+
+    function injectProcurementDebtToolbar() {
+        const sec = document.getElementById('tab-procurement');
+        if (!sec) return;
+
+        if (!document.getElementById('proc-live-debt-bar')) {
+            const bar = document.createElement('div');
+            bar.id = 'proc-live-debt-bar';
+            bar.className = 'mb-4 p-4 rounded-2xl bg-white border border-[#EFE5D5] shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs';
+            bar.innerHTML = `
+                <div class="flex items-center gap-3">
+                    <div class="px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200">
+                        <div class="text-[10px] font-bold uppercase tracking-wider text-[#B80F0A]">Total Hutang (ESB Live)</div>
+                        <div id="proc-live-debt-value" class="text-lg font-extrabold text-[#B80F0A]">Rp 0</div>
+                        <div id="proc-live-debt-count" class="text-[10px] text-[#6E5850]">0 invoice belum lunas</div>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" onclick="downloadProcPayTemplateCsv()"
+                        class="px-3 py-2 rounded-xl bg-[#FAF5EC] border border-[#DFD2BE] font-bold text-[#2B1E1A]">
+                        Template Bayar (CSV)
+                    </button>
+                    <button type="button" onclick="downloadProcPayTemplateXlsx()"
+                        class="px-3 py-2 rounded-xl bg-[#1f3a52] text-white font-bold">
+                        Template Bayar (Excel)
+                    </button>
+                    <label class="px-3 py-2 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 font-bold cursor-pointer">
+                        Import Pembayaran
+                        <input type="file" accept=".csv,.xlsx,.xls" class="hidden" onchange="handleImportProcPayment(event)">
+                    </label>
+                </div>
+            `;
+            sec.insertBefore(bar, sec.firstChild);
+        }
+
+        // Badge Total Hutang Live di Dashboard Eksekutif (jika ada)
+        const dash = document.getElementById('tab-dashboard');
+        if (dash && !document.getElementById('esb-live-debt-card')) {
+            const card = document.createElement('div');
+            card.id = 'esb-live-debt-card';
+            card.className = 'mb-4 p-4 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-between text-xs';
+            card.innerHTML = `
+                <div>
+                    <div class="text-[10px] uppercase font-bold tracking-wider text-[#B80F0A]">ESB Live • Total Hutang Supplier</div>
+                    <div id="esb-live-debt-dash-value" class="text-xl font-extrabold text-[#B80F0A]">Rp 0</div>
+                </div>
+                <div id="esb-live-debt-dash-count" class="px-3 py-1 rounded-full bg-white border border-rose-200 font-bold text-[#B80F0A]">0 Belum Lunas</div>
+            `;
+            dash.insertBefore(card, dash.firstChild);
+        }
+    }
+
+    function updateLiveDebtDisplays() {
+        injectProcurementDebtToolbar();
+        const { totalDebt, count } = calcUnpaidSummary();
+        const fmt = typeof formatRp === 'function' ? formatRp(totalDebt) : `Rp ${totalDebt.toLocaleString('id-ID')}`;
+
+        const v1 = document.getElementById('proc-live-debt-value');
+        const c1 = document.getElementById('proc-live-debt-count');
+        if (v1) v1.textContent = fmt;
+        if (c1) c1.textContent = `${count} invoice belum lunas`;
+
+        const v2 = document.getElementById('esb-live-debt-dash-value');
+        const c2 = document.getElementById('esb-live-debt-dash-count');
+        if (v2) v2.textContent = fmt;
+        if (c2) c2.textContent = `${count} Belum Lunas`;
+    }
+
+    function ensureEditColumnHeader() {
+        const theadRow = document.querySelector('#tab-procurement table thead tr');
+        if (!theadRow || theadRow.dataset.hasEditPayCol) return;
+        theadRow.dataset.hasEditPayCol = '1';
+        const th = document.createElement('th');
+        th.className = 'p-3 text-center';
+        th.textContent = 'Edit';
+        theadRow.appendChild(th);
+    }
+
+    function enhanceProcurementRowsWithEdit() {
+        ensureEditColumnHeader();
+        const tbody = document.getElementById('proc-tbody');
+        if (!tbody) return;
+        const rows = Array.isArray(stateV2.procurements) ? stateV2.procurements : [];
+        Array.from(tbody.querySelectorAll('tr')).forEach((tr, idx) => {
+            const p = rows[idx];
+            if (!p) return;
+            // Perbarui kolom lead time jika ada
+            if (tr.children[6]) tr.children[6].textContent = calcLeadTime(p);
+            if (tr.querySelector('.btn-edit-proc-pay')) return;
+            const td = document.createElement('td');
+            td.className = 'p-3 text-center';
+            td.innerHTML = `<button type="button" onclick="openProcEditModal('${p.id}')"
+                class="btn-edit-proc-pay px-2.5 py-1 rounded-lg bg-[#2B1E1A] text-[#F7C643] text-[10px] font-bold">
+                Edit
+            </button>`;
+            tr.appendChild(td);
+        });
+    }
+
+    window.openProcEditModal = function (procId) {
+        const p = (stateV2.procurements || []).find(x => x.id === procId);
+        if (!p) return;
+        document.getElementById('proc-edit-id').value = p.id;
+        document.getElementById('proc-edit-title').textContent = `${p.id} • ${p.supplier || '-'}`;
+        document.getElementById('proc-edit-invoice').value = p.invoiceNo || '';
+        document.getElementById('proc-edit-due').value = p.dueDate || p.purchaseDate || todayKey();
+        document.getElementById('proc-edit-status').value = String(p.paymentStatus || 'BELUM_LUNAS').toUpperCase() === 'LUNAS' ? 'LUNAS' : 'BELUM_LUNAS';
+        document.getElementById('proc-edit-paydate').value = p.paymentDate || todayKey();
+        syncProcEditDateState();
+
+        const modal = document.getElementById('proc-edit-pay-modal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+    };
+
+    window.closeProcEditModal = function () {
+        const modal = document.getElementById('proc-edit-pay-modal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    };
+
+    window.syncProcEditDateState = function () {
+        const isPaid = document.getElementById('proc-edit-status')?.value === 'LUNAS';
+        const dEl = document.getElementById('proc-edit-paydate');
+        if (!dEl) return;
+        dEl.disabled = !isPaid;
+        if (isPaid && !dEl.value) dEl.value = todayKey();
+        if (!isPaid) dEl.value = '';
+    };
+
+    window.saveProcEditModal = function () {
+        const id = document.getElementById('proc-edit-id').value;
+        const p = (stateV2.procurements || []).find(x => x.id === id);
+        if (!p) return;
+
+        p.invoiceNo = (document.getElementById('proc-edit-invoice').value || '').trim() || '-';
+        p.dueDate = document.getElementById('proc-edit-due').value || p.purchaseDate || todayKey();
+        p.paymentStatus = document.getElementById('proc-edit-status').value === 'LUNAS' ? 'LUNAS' : 'BELUM_LUNAS';
+        p.paymentDate = p.paymentStatus === 'LUNAS'
+            ? (document.getElementById('proc-edit-paydate').value || todayKey())
+            : '';
+
+        if (typeof addAudit === 'function') addAudit('PROC_EDIT_PAY', `${p.id} -> ${p.paymentStatus} (${p.paymentDate || '-'})`);
+        saveV2();
+        closeProcEditModal();
+        if (typeof renderBackOfficeModules === 'function') renderBackOfficeModules();
+        updateLiveDebtDisplays();
+        enhanceProcurementRowsWithEdit();
+        if (typeof showToast === 'function') showToast(`Pembayaran ${p.id} diperbarui.`);
+    };
+
+    function getExportRows() {
+        return (stateV2.procurements || []).map(p => ({
+            id: p.id,
+            bahan: p.ingredientId || '',
+            supplier: p.supplier || '',
+            tgl_belanja: p.purchaseDate || '',
+            no_invoice: p.invoiceNo || '',
+            jatuh_tempo: p.dueDate || '',
+            status_bayar: p.paymentStatus || 'BELUM_LUNAS',
+            tgl_bayar: p.paymentDate || '',
+            total_rp: Number(p.totalCost) || 0
+        }));
+    }
+
+    window.downloadProcPayTemplateCsv = function () {
+        const rows = getExportRows();
+        const lines = [
+            PAY_HEADERS.join(';'),
+            ...rows.map(r => PAY_HEADERS.map(h => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(';'))
+        ];
+        const blob = new Blob(['\uFEFFsep=;\r\n' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `template-pembayaran-procurement-${todayKey()}.csv`;
+        a.click();
+    };
+
+    window.downloadProcPayTemplateXlsx = function () {
+        if (!window.XLSX) return downloadProcPayTemplateCsv();
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(getExportRows()), 'Pembayaran_Procurement');
+        XLSX.writeFile(wb, `template-pembayaran-procurement-${todayKey()}.xlsx`);
+    };
+
+    function applyImportedPayments(parsedRows) {
+        let updated = 0;
+        parsedRows.forEach(row => {
+            const id = String(row.id || '').trim();
+            const inv = String(row.no_invoice || row.invoiceNo || '').trim();
+            const target = (stateV2.procurements || []).find(p =>
+                (id && p.id === id) || (inv && inv !== '-' && p.invoiceNo === inv)
+            );
+            if (!target) return;
+
+            const rawStatus = String(row.status_bayar || row.paymentStatus || '').toUpperCase();
+            target.paymentStatus = rawStatus.includes('LUNAS') && !rawStatus.includes('BELUM') ? 'LUNAS' : 'BELUM_LUNAS';
+            if (row.no_invoice) target.invoiceNo = String(row.no_invoice).trim();
+            if (row.jatuh_tempo) target.dueDate = String(row.jatuh_tempo).trim();
+            target.paymentDate = target.paymentStatus === 'LUNAS'
+                ? (String(row.tgl_bayar || '').trim() || todayKey())
+                : '';
+            updated += 1;
+        });
+
+        if (typeof addAudit === 'function') addAudit('IMPORT_PROC_PAY', `${updated} invoice diperbarui`);
+        saveV2();
+        if (typeof renderBackOfficeModules === 'function') renderBackOfficeModules();
+        updateLiveDebtDisplays();
+        enhanceProcurementRowsWithEdit();
+        if (typeof showToast === 'function') showToast(`Import pembayaran selesai (${updated} invoice diperbarui).`);
+    }
+
+    window.handleImportProcPayment = function (e) {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const isExcel = /\.xlsx?$/i.test(file.name);
+        const reader = new FileReader();
+
+        if (isExcel && window.XLSX) {
+            reader.onload = ev => {
+                const wb = XLSX.read(ev.target.result, { type: 'array' });
+                const ws = wb.Sheets[wb.SheetNames[0]];
+                applyImportedPayments(XLSX.utils.sheet_to_json(ws, { defval: '' }));
+            };
+            reader.readAsArrayBuffer(file);
+        } else {
+            reader.onload = ev => {
+                const lines = String(ev.target.result || '').split(/\r?\n/).filter(l => l.trim() && !/^sep=/i.test(l));
+                if (lines.length < 2) return;
+                const sep = lines[0].includes(';') ? ';' : ',';
+                const headers = lines[0].split(sep).map(h => h.replace(/^"|"$/g, '').trim().toLowerCase());
+                const rows = lines.slice(1).map(line => {
+                    const cols = line.split(sep).map(c => c.replace(/^"|"$/g, '').trim());
+                    const obj = {};
+                    headers.forEach((h, i) => { obj[h] = cols[i]; });
+                    return obj;
+                });
+                applyImportedPayments(rows);
+            };
+            reader.readAsText(file);
+        }
+        e.target.value = '';
+    };
+
+    const _origRenderBO = window.renderBackOfficeModules;
+    if (typeof _origRenderBO === 'function') {
+        window.renderBackOfficeModules = function () {
+            _origRenderBO();
+            updateLiveDebtDisplays();
+            enhanceProcurementRowsWithEdit();
+        };
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        updateLiveDebtDisplays();
+        enhanceProcurementRowsWithEdit();
+    });
+})();
+    </script>
+    <script>
+(function () {
+    function resolveIngredientName(p) {
+        const code = String(p?.ingredientId || '').trim();
+        const found = (stateV2.ingredients || []).find(i => i.id === code || i.name === code);
+        if (found?.name) return found.name;
+        if (p?.ingredientName) return p.ingredientName;
+        return code || '-';
+    }
+
+    function ensureNameColumnHeader() {
+        const theadRow = document.querySelector('#tab-procurement table thead tr');
+        if (!theadRow || theadRow.dataset.hasItemNameCol) return;
+        theadRow.dataset.hasItemNameCol = '1';
+
+        const ths = Array.from(theadRow.children);
+        const bahanTh = ths[1];
+        if (!bahanTh) return;
+
+        const nameTh = document.createElement('th');
+        nameTh.className = 'p-3 text-left';
+        nameTh.textContent = 'Nama Item';
+        bahanTh.insertAdjacentElement('afterend', nameTh);
+    }
+
+    function injectItemNameIntoProcurementRows() {
+        ensureNameColumnHeader();
+        const tbody = document.getElementById('proc-tbody');
+        if (!tbody) return;
+
+        const rows = Array.isArray(stateV2.procurements) ? stateV2.procurements : [];
+        Array.from(tbody.querySelectorAll('tr')).forEach((tr, idx) => {
+            const p = rows[idx];
+            if (!p || tr.querySelector('.proc-item-name-cell')) return;
+
+            const bahanTd = tr.children[1];
+            if (!bahanTd) return;
+
+            const td = document.createElement('td');
+            td.className = 'proc-item-name-cell p-3 font-bold text-[#2B1E1A] whitespace-nowrap';
+            td.textContent = resolveIngredientName(p);
+            bahanTd.insertAdjacentElement('afterend', td);
+        });
+    }
+
+    // Jika patch sebelumnya menggeser indeks kolom Lead Time (tadinya idx 6 -> jadi idx 7), jaga tetap sinkron
+    function syncLeadTimeAfterNameCol() {
+        const tbody = document.getElementById('proc-tbody');
+        if (!tbody) return;
+        const rows = Array.isArray(stateV2.procurements) ? stateV2.procurements : [];
+        Array.from(tbody.querySelectorAll('tr')).forEach((tr, idx) => {
+            const p = rows[idx];
+            if (!p) return;
+            const start = p.purchaseDate;
+            const end = String(p.paymentStatus || '').toUpperCase() === 'LUNAS' ? (p.paymentDate || p.dueDate) : p.dueDate;
+            if (!start || !end) return;
+            const d1 = new Date(start + 'T00:00:00');
+            const d2 = new Date(end + 'T00:00:00');
+            if (isNaN(d1) || isNaN(d2)) return;
+            const leadTxt = `${Math.round((d2 - d1) / 86400000)} hari`;
+            if (tr.children[7]) tr.children[7].textContent = leadTxt;
+        });
+    }
+
+    // Sertakan nama_bahan di template CSV/Excel pembayaran jika fungsi tersedia
+    const _origDlCsv = window.downloadProcPayTemplateCsv;
+    if (typeof _origDlCsv === 'function') {
+        window.downloadProcPayTemplateCsv = function () {
+            const origMap = Array.prototype.map;
+            const rows = (stateV2.procurements || []).map(p => ({
+                id: p.id,
+                kode_bahan: p.ingredientId || '',
+                nama_bahan: resolveIngredientName(p),
+                supplier: p.supplier || '',
+                tgl_belanja: p.purchaseDate || '',
+                no_invoice: p.invoiceNo || '',
+                jatuh_tempo: p.dueDate || '',
+                status_bayar: p.paymentStatus || 'BELUM_LUNAS',
+                tgl_bayar: p.paymentDate || '',
+                total_rp: Number(p.totalCost) || 0
+            }));
+            const headers = Object.keys(rows[0] || { id: '', kode_bahan: '', nama_bahan: '' });
+            const lines = [
+                headers.join(';'),
+                ...rows.map(r => headers.map(h => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(';'))
+            ];
+            const blob = new Blob(['\uFEFFsep=;\r\n' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `template-pembayaran-procurement-${new Date().toISOString().slice(0, 10)}.csv`;
+            a.click();
+            void origMap;
+        };
+    }
+
+    const _origRenderBO = window.renderBackOfficeModules;
+    if (typeof _origRenderBO === 'function') {
+        window.renderBackOfficeModules = function () {
+            _origRenderBO();
+            injectItemNameIntoProcurementRows();
+            syncLeadTimeAfterNameCol();
+        };
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        injectItemNameIntoProcurementRows();
+        syncLeadTimeAfterNameCol();
+    });
+})();
+    </script>
 </body>
 </html>
