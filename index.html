@@ -5269,5 +5269,787 @@ renderAllV2();
     });
 })();
     </script>
+    <script>
+(function () {
+    const WIP_CHAIN_KEY = 'sejoli_wip_chain_v1';
+
+    function ensureChainState() {
+        if (!Array.isArray(stateV2.ingredients)) stateV2.ingredients = [];
+        if (!Array.isArray(stateV2.wipBoms)) stateV2.wipBoms = [];
+        if (!Array.isArray(stateV2.wipLogs)) stateV2.wipLogs = [];
+        if (!Array.isArray(stateV2.syncQueue)) stateV2.syncQueue = [];
+
+        stateV2.ingredients.forEach(ing => {
+            if (!ing.itemType) {
+                ing.itemType = /^WIP-/i.test(String(ing.id || '')) ? 'WIP' : 'RAW';
+            }
+        });
+    }
+
+    function findIngredient(ref) {
+        const key = String(ref || '').trim().toLowerCase();
+        return (stateV2.ingredients || []).find(i =>
+            String(i.id || '').toLowerCase() === key ||
+            String(i.name || '').toLowerCase() === key
+        );
+    }
+
+    function queueLocalSync(action, payload) {
+        ensureChainState();
+        stateV2.syncQueue.unshift({
+            id: 'SYNC-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+            action,
+            payload,
+            updatedAt: Date.now()
+        });
+        stateV2.lastLocalUpdate = Date.now();
+    }
+
+    // 1. Register / update BOM WIP ke Master Bahan (RAW -> WIP)
+    function syncWipBomToInventory(bom, batchCostOverride = null) {
+        ensureChainState();
+        if (!bom || !bom.name) return null;
+
+        const wipId = bom.id || ('WIP-' + bom.name.toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 8));
+        bom.id = wipId;
+
+        let totalBomCost = 0;
+        (bom.lines || []).forEach(line => {
+            const ing = findIngredient(line.ingredientId);
+            const qty = Number(line.qty || 0);
+            const cost = Number(ing?.unitCost || 0);
+            totalBomCost += qty * cost;
+        });
+
+        const yieldQty = Math.max(0.01, Number(bom.yieldQty || 1));
+        const derivedUnitCost = batchCostOverride !== null
+            ? Math.round(batchCostOverride / yieldQty)
+            : Math.round(totalBomCost / yieldQty);
+
+        let wipIng = findIngredient(wipId) || findIngredient(bom.name);
+        if (!wipIng) {
+            wipIng = {
+                id: wipId,
+                name: bom.name,
+                unit: bom.yieldUnit || 'pcs',
+                stock: 0,
+                unitCost: derivedUnitCost,
+                itemType: 'WIP',
+                wipBomId: bom.id
+            };
+            stateV2.ingredients.push(wipIng);
+        } else {
+            wipIng.itemType = 'WIP';
+            wipIng.unit = bom.yieldUnit || wipIng.unit || 'pcs';
+            if (derivedUnitCost > 0) wipIng.unitCost = derivedUnitCost;
+            wipIng.wipBomId = bom.id;
+        }
+        return wipIng;
+    }
+
+    // 2. Filter dropdown per modul agar tidak ketuker
+    function applyModuleIngredientFilters() {
+        ensureChainState();
+        const ings = stateV2.ingredients;
+
+        const procSel = document.getElementById('proc-ing');
+        if (procSel) {
+            const prev = procSel.value;
+            const rawList = ings.filter(i => i.itemType !== 'WIP');
+            if (rawList.length) {
+                procSel.innerHTML = rawList.map(i =>
+                    `<option value="${i.id}">${i.id} - ${i.name} (${i.unit || 'gr'})</option>`
+                ).join('');
+                if (rawList.some(i => i.id === prev)) procSel.value = prev;
+            }
+        }
+
+        const wasteSel = document.getElementById('waste-ing');
+        if (wasteSel) {
+            const prev = wasteSel.value;
+            wasteSel.innerHTML = ings.map(i =>
+                `<option value="${i.id}">${i.id} - ${i.name} [${i.itemType}]</option>`
+            ).join('');
+            if (ings.some(i => i.id === prev)) wasteSel.value = prev;
+        }
+    }
+
+    // 3. Hook simpan BOM WIP agar otomatis masuk ke inventori WIP
+    const _origSaveWipBom = window.saveWipBomFromModal;
+    if (typeof _origSaveWipBom === 'function') {
+        window.saveWipBomFromModal = function () {
+            const beforeLen = (stateV2.wipBoms || []).length;
+            _origSaveWipBom();
+            ensureChainState();
+            const newest = stateV2.wipBoms[0];
+            if (newest && stateV2.wipBoms.length >= beforeLen) {
+                syncWipBomToInventory(newest);
+                queueLocalSync('WIP_BOM_UPSERT', { id: newest.id, name: newest.name });
+                if (typeof saveV2 === 'function') saveV2();
+                applyModuleIngredientFilters();
+            }
+        };
+    }
+
+    // 4. Hook proses batch WIP: kurangi RAW/WIP asal, tambah & WAC-kan hasil WIP
+    const _origProcessWip = window.processWipBomBatch;
+    if (typeof _origProcessWip === 'function') {
+        window.processWipBomBatch = function () {
+            ensureChainState();
+            const selId = document.getElementById('sejoli-wip-bom-select')?.value;
+            const bom = stateV2.wipBoms.find(b => b.id === selId) || stateV2.wipBoms[0];
+            if (!bom) return;
+
+            // Cegah circular BOM langsung
+            const hasSelfCycle = (bom.lines || []).some(l => String(l.ingredientId) === String(bom.id));
+            if (hasSelfCycle) {
+                if (typeof showToast === 'function') showToast('BOM WIP tidak boleh memuat dirinya sendiri.', 'error');
+                return;
+            }
+
+            const prevLogsLen = stateV2.wipLogs.length;
+            _origProcessWip();
+
+            if (stateV2.wipLogs.length > prevLogsLen) {
+                const latestLog = stateV2.wipLogs[0];
+                const wipIng = syncWipBomToInventory(bom, latestLog.totalCost);
+                if (wipIng) {
+                    const prevStock = Math.max(0, Number(wipIng.stock || 0));
+                    const addQty = Math.max(0, Number(latestLog.producedQty || 0));
+                    const prevCost = Math.max(0, Number(wipIng.unitCost || 0));
+                    const addCost = Math.max(0, Number(latestLog.totalCost || 0));
+                    const newStock = prevStock + addQty;
+                    wipIng.stock = newStock;
+                    wipIng.unitCost = newStock > 0
+                        ? Math.round(((prevStock * prevCost) + addCost) / newStock)
+                        : prevCost;
+                    latestLog.wipIngredientId = wipIng.id;
+                }
+                queueLocalSync('WIP_BATCH_POST', { batchId: latestLog.id, wipId: bom.id });
+                if (typeof saveV2 === 'function') saveV2();
+                applyModuleIngredientFilters();
+            }
+        };
+    }
+
+    // 5. Rantai ke Finished Good (POS): jika menu mengacu ke WIP, potong stok WIP (bukan double-cut RAW)
+    const _origCheckout = window.checkoutPOS;
+    if (typeof _origCheckout === 'function') {
+        window.checkoutPOS = function () {
+            ensureChainState();
+            const ordersBefore = (stateV2.orders || []).length;
+            const wipStocksBefore = new Map(
+                stateV2.ingredients.filter(i => i.itemType === 'WIP').map(i => [i.id, Number(i.stock || 0)])
+            );
+
+            _origCheckout();
+
+            if ((stateV2.orders || []).length > ordersBefore) {
+                const latestOrder = stateV2.orders[0];
+                const menus = Array.isArray(stateV2.menus) ? stateV2.menus : [];
+                (latestOrder.items || []).forEach(item => {
+                    const menu = menus.find(m => m.id === item.id || m.name === item.name);
+                    const bomLines = menu?.bom || menu?.ingredients || [];
+                    bomLines.forEach(line => {
+                        const ing = findIngredient(line.ingredientId || line.id);
+                        if (ing && ing.itemType === 'WIP') {
+                            const used = (Number(line.used || line.qty || 0)) * (Number(item.qty || 1));
+                            ing.stock = Math.max(0, Number(ing.stock || 0) - used);
+                        }
+                    });
+                });
+                queueLocalSync('POS_WIP_DEDUCT', { orderId: latestOrder.id, snapshots: wipStocksBefore.size });
+                if (typeof saveV2 === 'function') saveV2();
+            }
+        };
+    }
+
+    // 6. Cloud guard aman: hanya tahan pull saat ada perubahan lokal/antrean aktif, dan dukung push saat pilih Lokal
+    const _origKeepLocal = document.getElementById('btn-keep-local-cloud');
+    function bindSafeCloudButtons() {
+        const keepBtn = document.getElementById('btn-keep-local-cloud');
+        if (keepBtn && !keepBtn.dataset.chainBound) {
+            keepBtn.dataset.chainBound = '1';
+            keepBtn.addEventListener('click', function () {
+                ensureChainState();
+                if (typeof saveV2 === 'function') saveV2();
+                if (typeof window.syncQueueNow === 'function') {
+                    window.syncQueueNow();
+                } else if (typeof window.pushToCloud === 'function') {
+                    window.pushToCloud();
+                }
+            });
+        }
+    }
+
+    const _origRenderBO = window.renderBackOfficeModules;
+    if (typeof _origRenderBO === 'function') {
+        window.renderBackOfficeModules = function () {
+            _origRenderBO();
+            ensureChainState();
+            (stateV2.wipBoms || []).forEach(b => syncWipBomToInventory(b));
+            applyModuleIngredientFilters();
+            bindSafeCloudButtons();
+        };
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        ensureChainState();
+        (stateV2.wipBoms || []).forEach(b => syncWipBomToInventory(b));
+        applyModuleIngredientFilters();
+        bindSafeCloudButtons();
+        try { localStorage.setItem(WIP_CHAIN_KEY, 'ready'); } catch (_) {}
+        void _origKeepLocal;
+    });
+})();
+    </script>
+    <script>
+(function () {
+    function markOpnameLocationsDirty(locations = ['CK', 'OUTLET_ITB']) {
+        if (!stateV2 || typeof stateV2 !== 'object') return;
+        stateV2.opnameDirty = stateV2.opnameDirty || {};
+        locations.forEach(loc => {
+            stateV2.opnameDirty[loc] = {
+                dirty: true,
+                updatedAt: new Date().toISOString()
+            };
+        });
+    }
+
+    function renderOpnameDirtyBadges() {
+        const soTab = document.getElementById('tab-stock-opname') || document.getElementById('tab-opname');
+        if (!soTab) return;
+
+        let badge = document.getElementById('sejoli-so-dirty-badge');
+        if (!badge) {
+            badge = document.createElement('div');
+            badge.id = 'sejoli-so-dirty-badge';
+            badge.className = 'mb-3 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-semibold hidden';
+            soTab.insertBefore(badge, soTab.firstChild);
+        }
+
+        const dirtyMap = stateV2?.opnameDirty || {};
+        const activeLocs = Object.entries(dirtyMap)
+            .filter(([, v]) => v && v.dirty)
+            .map(([k]) => k === 'OUTLET_ITB' ? 'Outlet ITB' : 'Central Kitchen (CK)');
+
+        if (!activeLocs.length) {
+            badge.classList.add('hidden');
+            return;
+        }
+        badge.classList.remove('hidden');
+        badge.textContent = `Ada mutasi stok baru sejak SO terakhir di: ${activeLocs.join(', ')}. Disarankan cek/rekonsiliasi ulang.`;
+    }
+
+    function injectWipHistoryCard() {
+        const prodTab = document.getElementById('tab-production');
+        if (!prodTab || document.getElementById('sejoli-wip-history-card')) return;
+
+        const logs = Array.isArray(stateV2?.wipLogs) ? stateV2.wipLogs : [];
+        const card = document.createElement('div');
+        card.id = 'sejoli-wip-history-card';
+        card.className = 'mt-4 bg-white rounded-2xl border border-[#EFE5D5] p-4 text-xs shadow-sm';
+        card.innerHTML = `
+            <div class="flex items-center justify-between mb-2.5">
+                <div>
+                    <div class="text-[10px] uppercase tracking-wider font-bold text-[#B80F0A]">Audit Produksi</div>
+                    <h4 class="font-extrabold text-sm text-[#2B1E1A]">Riwayat Batch WIP (Multi-Bahan)</h4>
+                </div>
+                <button type="button" onclick="exportWipAuditExcel()"
+                    class="px-3 py-1.5 rounded-xl bg-[#1f3a52] text-white font-bold">
+                    Export WIP (Excel/CSV)
+                </button>
+            </div>
+            <div class="sejoli-table-scroll">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="border-b border-[#EFE5D5] text-[10px] uppercase text-[#6E5850]">
+                            <th class="p-2">Batch ID</th>
+                            <th class="p-2">Waktu</th>
+                            <th class="p-2">WIP</th>
+                            <th class="p-2">Skala</th>
+                            <th class="p-2">Hasil</th>
+                            <th class="p-2">Biaya Batch</th>
+                            <th class="p-2">Komponen</th>
+                        </tr>
+                    </thead>
+                    <tbody id="sejoli-wip-history-tbody" class="divide-y divide-[#FAF5EC]"></tbody>
+                </table>
+            </div>
+        `;
+        prodTab.appendChild(card);
+        refreshWipHistoryTable();
+    }
+
+    function refreshWipHistoryTable() {
+        const tbody = document.getElementById('sejoli-wip-history-tbody');
+        if (!tbody) return;
+        const logs = Array.isArray(stateV2?.wipLogs) ? stateV2.wipLogs : [];
+        if (!logs.length) {
+            tbody.innerHTML = `<tr><td colspan="7" class="p-3 text-center text-[#7D665E]">Belum ada batch WIP tercatat.</td></tr>`;
+            return;
+        }
+        tbody.innerHTML = logs.slice(0, 30).map(l => {
+            const compText = (l.consumed || [])
+                .map(c => `${c.name}: ${Number(c.usedQty || 0).toFixed(1)} ${c.unit || ''}`)
+                .join(', ') || '-';
+            const costFmt = typeof formatRp === 'function' ? formatRp(l.totalCost || 0) : `Rp ${Number(l.totalCost || 0).toLocaleString('id-ID')}`;
+            return `
+                <tr>
+                    <td class="p-2 font-mono font-bold">${l.id || '-'}</td>
+                    <td class="p-2 text-[#6E5850]">${l.timestamp || '-'}</td>
+                    <td class="p-2 font-bold text-[#2B1E1A]">${l.wipName || l.bomId || '-'}</td>
+                    <td class="p-2">${Number(l.scaleFactor || 1).toFixed(2)}x</td>
+                    <td class="p-2 font-bold">${l.producedQty || 0} ${l.yieldUnit || 'pcs'}</td>
+                    <td class="p-2 font-bold text-[#1f3a52]">${costFmt}</td>
+                    <td class="p-2 text-[#5C4740]">${compText}</td>
+                </tr>
+            `;
+        }).join('');
+    }
+
+    window.exportWipAuditExcel = function () {
+        const logs = Array.isArray(stateV2?.wipLogs) ? stateV2.wipLogs : [];
+        const boms = Array.isArray(stateV2?.wipBoms) ? stateV2.wipBoms : [];
+        const dateTag = new Date().toISOString().slice(0, 10);
+
+        const summaryRows = logs.map(l => ({
+            batch_id: l.id || '',
+            waktu: l.timestamp || '',
+            wip_id: l.wipIngredientId || l.bomId || '',
+            nama_wip: l.wipName || '',
+            skala: l.scaleFactor || 1,
+            hasil_qty: l.producedQty || 0,
+            satuan_hasil: l.yieldUnit || 'pcs',
+            total_biaya_rp: l.totalCost || 0,
+            catatan: l.note || ''
+        }));
+
+        const detailRows = [];
+        logs.forEach(l => {
+            (l.consumed || []).forEach(c => {
+                detailRows.push({
+                    batch_id: l.id || '',
+                    nama_wip: l.wipName || '',
+                    kode_bahan: c.ingredientId || '',
+                    nama_bahan: c.name || '',
+                    qty_terpakai: c.usedQty || 0,
+                    satuan: c.unit || ''
+                });
+            });
+        });
+
+        const bomRows = [];
+        boms.forEach(b => {
+            (b.lines || []).forEach(line => {
+                bomRows.push({
+                    wip_id: b.id || '',
+                    nama_wip: b.name || '',
+                    yield_qty: b.yieldQty || 0,
+                    yield_unit: b.yieldUnit || 'pcs',
+                    kode_bahan: line.ingredientId || '',
+                    qty_bom: line.qty || 0,
+                    satuan: line.unit || '',
+                    is_anchor: line.isAnchor ? 'YA' : 'TIDAK'
+                });
+            });
+        });
+
+        if (window.XLSX) {
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows.length ? summaryRows : [{}]), 'WIP_Batch_Summary');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detailRows.length ? detailRows : [{}]), 'WIP_Komponen_Terpakai');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(bomRows.length ? bomRows : [{}]), 'WIP_BOM_Master');
+            XLSX.writeFile(wb, `sejoli-wip-audit-${dateTag}.xlsx`);
+            return;
+        }
+
+        const headers = ['batch_id', 'waktu', 'nama_wip', 'skala', 'hasil_qty', 'satuan_hasil', 'total_biaya_rp'];
+        const csv = [
+            headers.join(';'),
+            ...summaryRows.map(r => headers.map(h => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(';'))
+        ].join('\r\n');
+        const blob = new Blob(['\uFEFFsep=;\r\n' + csv], { type: 'text/csv;charset=utf-8;' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `sejoli-wip-audit-${dateTag}.csv`;
+        a.click();
+    };
+
+    // Hook mutasi agar status SO dirty otomatis ter-update
+    ['processWipBomBatch', 'checkoutPOS'].forEach(fnName => {
+        const orig = window[fnName];
+        if (typeof orig !== 'function') return;
+        window[fnName] = function (...args) {
+            const res = orig.apply(this, args);
+            markOpnameLocationsDirty(fnName === 'checkoutPOS' ? ['OUTLET_ITB'] : ['CK', 'OUTLET_ITB']);
+            if (typeof saveV2 === 'function') saveV2();
+            renderOpnameDirtyBadges();
+            refreshWipHistoryTable();
+            return res;
+        };
+    });
+
+    const _origRenderBO = window.renderBackOfficeModules;
+    if (typeof _origRenderBO === 'function') {
+        window.renderBackOfficeModules = function () {
+            _origRenderBO();
+            injectWipHistoryCard();
+            refreshWipHistoryTable();
+            renderOpnameDirtyBadges();
+        };
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        injectWipHistoryCard();
+        refreshWipHistoryTable();
+        renderOpnameDirtyBadges();
+    });
+})();
+    </script>
+    <script>
+(function () {
+    function detectActiveOpnameLocation() {
+        const activeEl = document.querySelector('#tab-stock-opname [data-location].active, #tab-stock-opname .bg-\\[\\#2B1E1A\\], #stock-opname-location, #so-location');
+        const txt = String(activeEl?.dataset?.location || activeEl?.value || activeEl?.textContent || '').toUpperCase();
+        if (txt.includes('OUTLET') || txt.includes('ITB')) return 'OUTLET_ITB';
+        if (txt.includes('CK') || txt.includes('CENTRAL')) return 'CK';
+        return null;
+    }
+
+    function clearOpnameDirty(loc) {
+        if (!stateV2?.opnameDirty) return;
+        if (loc && stateV2.opnameDirty[loc]) {
+            stateV2.opnameDirty[loc].dirty = false;
+            stateV2.opnameDirty[loc].clearedAt = new Date().toISOString();
+        } else if (!loc) {
+            Object.keys(stateV2.opnameDirty).forEach(k => {
+                if (stateV2.opnameDirty[k]) stateV2.opnameDirty[k].dirty = false;
+            });
+        }
+    }
+
+    // Hook fungsi simpan/finalisasi Stock Opname jika tersedia
+    ['saveStockOpname', 'submitStockOpname', 'finalizeStockOpname', 'saveOpname'].forEach(fnName => {
+        const orig = window[fnName];
+        if (typeof orig !== 'function') return;
+        window[fnName] = function (...args) {
+            const res = orig.apply(this, args);
+            const loc = detectActiveOpnameLocation();
+            clearOpnameDirty(loc);
+            if (typeof saveV2 === 'function') saveV2();
+            const badge = document.getElementById('sejoli-so-dirty-badge');
+            if (badge) {
+                const stillDirty = Object.entries(stateV2?.opnameDirty || {})
+                    .filter(([, v]) => v && v.dirty)
+                    .map(([k]) => k === 'OUTLET_ITB' ? 'Outlet ITB' : 'Central Kitchen (CK)');
+                if (!stillDirty.length) badge.classList.add('hidden');
+                else badge.textContent = `Ada mutasi stok baru sejak SO terakhir di: ${stillDirty.join(', ')}. Disarankan cek/rekonsiliasi ulang.`;
+            }
+            return res;
+        };
+    });
+
+    // Guard ringan sebelum eksekusi batch WIP: cek kekurangan stok komponen
+    const _origProcess = window.processWipBomBatch;
+    if (typeof _origProcess === 'function' && !_origProcess._sejoliStockChecked) {
+        const wrapped = function (...args) {
+            const bomSel = document.getElementById('sejoli-wip-bom-select');
+            const bom = (stateV2?.wipBoms || []).find(b => b.id === bomSel?.value) || stateV2?.wipBoms?.[0];
+            const anchorSel = document.getElementById('sejoli-wip-anchor-select');
+            const anchorQtyEl = document.getElementById('sejoli-wip-anchor-qty');
+
+            if (bom && Array.isArray(bom.lines) && bom.lines.length) {
+                const anchorLine = bom.lines.find(l => l.ingredientId === anchorSel?.value)
+                    || bom.lines.find(l => l.isAnchor)
+                    || bom.lines[0];
+                const anchorBase = Math.max(0.0001, Number(anchorLine?.qty || 1));
+                const inputQty = Math.max(0, parseFloat(anchorQtyEl?.value) || 0);
+                const factor = inputQty / anchorBase;
+
+                const shortages = [];
+                bom.lines.forEach(line => {
+                    const ing = (stateV2?.ingredients || []).find(i => i.id === line.ingredientId);
+                    if (!ing) return;
+                    const needed = Number(line.qty || 0) * factor;
+                    const avail = Number(ing.stock || 0);
+                    if (avail < needed) {
+                        shortages.push(`${ing.name}: butuh ${needed.toFixed(1)}, stok ${avail}`);
+                    }
+                });
+
+                if (shortages.length) {
+                    const ok = window.confirm(
+                        `Stok beberapa komponen kurang untuk skala ${factor.toFixed(2)}x:\n- ${shortages.join('\n- ')}\n\nTetap proses batch WIP?`
+                    );
+                    if (!ok) return;
+                }
+            }
+            return _origProcess.apply(this, args);
+        };
+        wrapped._sejoliStockChecked = true;
+        window.processWipBomBatch = wrapped;
+    }
+
+    // Pastikan refresh tabel WIP selalu jalan setelah renderAllV2
+    const _origRenderAll = window.renderAllV2;
+    if (typeof _origRenderAll === 'function') {
+        window.renderAllV2 = function (...args) {
+            const res = _origRenderAll.apply(this, args);
+            const tbody = document.getElementById('sejoli-wip-history-tbody');
+            if (tbody && typeof window.exportWipAuditExcel === 'function') {
+                const logs = Array.isArray(stateV2?.wipLogs) ? stateV2.wipLogs : [];
+                if (logs.length) {
+                    tbody.innerHTML = logs.slice(0, 30).map(l => {
+                        const compText = (l.consumed || [])
+                            .map(c => `${c.name}: ${Number(c.usedQty || 0).toFixed(1)} ${c.unit || ''}`)
+                            .join(', ') || '-';
+                        const costFmt = typeof formatRp === 'function' ? formatRp(l.totalCost || 0) : `Rp ${Number(l.totalCost || 0).toLocaleString('id-ID')}`;
+                        return `
+                            <tr>
+                                <td class="p-2 font-mono font-bold">${l.id || '-'}</td>
+                                <td class="p-2 text-[#6E5850]">${l.timestamp || '-'}</td>
+                                <td class="p-2 font-bold text-[#2B1E1A]">${l.wipName || l.bomId || '-'}</td>
+                                <td class="p-2">${Number(l.scaleFactor || 1).toFixed(2)}x</td>
+                                <td class="p-2 font-bold">${l.producedQty || 0} ${l.yieldUnit || 'pcs'}</td>
+                                <td class="p-2 font-bold text-[#1f3a52]">${costFmt}</td>
+                                <td class="p-2 text-[#5C4740]">${compText}</td>
+                            </tr>
+                        `;
+                    }).join('');
+                }
+            }
+            return res;
+        };
+    }
+})();
+    </script>
+    <script>
+(function () {
+    function computeStockVarianceRows() {
+        const ings = Array.isArray(stateV2?.ingredients) ? stateV2.ingredients : [];
+        const counts = stateV2?.lastOpnameCounts || {};
+        return ings.map(ing => {
+            const sysStock = Number(ing.stock || 0);
+            const hasCount = Object.prototype.hasOwnProperty.call(counts, ing.id);
+            const physical = hasCount ? Number(counts[ing.id]) : sysStock;
+            const variance = Number((physical - sysStock).toFixed(2));
+            const unitCost = Number(ing.unitCost || 0);
+            return {
+                kode: ing.id || '',
+                nama: ing.name || '',
+                tipe: ing.itemType || 'RAW',
+                satuan: ing.unit || 'gr',
+                stok_sistem: sysStock,
+                stok_fisik: hasCount ? physical : '',
+                selisih: hasCount ? variance : 0,
+                nilai_selisih_rp: hasCount ? Math.round(variance * unitCost) : 0
+            };
+        });
+    }
+
+    function captureOpnameSnapshotIfAvailable() {
+        const inputs = document.querySelectorAll('#tab-stock-opname [data-ing-id], #tab-stock-opname input[data-id]');
+        if (!inputs.length) return;
+        stateV2.lastOpnameCounts = stateV2.lastOpnameCounts || {};
+        inputs.forEach(el => {
+            const id = el.dataset.ingId || el.dataset.id;
+            if (!id) return;
+            const val = parseFloat(el.value);
+            if (!Number.isNaN(val)) stateV2.lastOpnameCounts[id] = val;
+        });
+    }
+
+    ['saveStockOpname', 'submitStockOpname', 'finalizeStockOpname', 'saveOpname'].forEach(fnName => {
+        const orig = window[fnName];
+        if (typeof orig !== 'function' || orig._sejoliVarHooked) return;
+        const wrapped = function (...args) {
+            captureOpnameSnapshotIfAvailable();
+            const res = orig.apply(this, args);
+            if (typeof saveV2 === 'function') saveV2();
+            return res;
+        };
+        wrapped._sejoliVarHooked = true;
+        window[fnName] = wrapped;
+    });
+
+    const _origExportWip = window.exportWipAuditExcel;
+    if (typeof _origExportWip === 'function' && !_origExportWip._sejoliVarExported) {
+        const wrappedExport = function (...args) {
+            if (!window.XLSX) return _origExportWip.apply(this, args);
+            const logs = Array.isArray(stateV2?.wipLogs) ? stateV2.wipLogs : [];
+            const boms = Array.isArray(stateV2?.wipBoms) ? stateV2.wipBoms : [];
+            const dateTag = new Date().toISOString().slice(0, 10);
+
+            const summaryRows = logs.map(l => ({
+                batch_id: l.id || '',
+                waktu: l.timestamp || '',
+                wip_id: l.wipIngredientId || l.bomId || '',
+                nama_wip: l.wipName || '',
+                skala: l.scaleFactor || 1,
+                hasil_qty: l.producedQty || 0,
+                satuan_hasil: l.yieldUnit || 'pcs',
+                total_biaya_rp: l.totalCost || 0,
+                catatan: l.note || ''
+            }));
+
+            const detailRows = [];
+            logs.forEach(l => {
+                (l.consumed || []).forEach(c => {
+                    detailRows.push({
+                        batch_id: l.id || '',
+                        nama_wip: l.wipName || '',
+                        kode_bahan: c.ingredientId || '',
+                        nama_bahan: c.name || '',
+                        qty_terpakai: c.usedQty || 0,
+                        satuan: c.unit || ''
+                    });
+                });
+            });
+
+            const bomRows = [];
+            boms.forEach(b => {
+                (b.lines || []).forEach(line => {
+                    bomRows.push({
+                        wip_id: b.id || '',
+                        nama_wip: b.name || '',
+                        yield_qty: b.yieldQty || 0,
+                        yield_unit: b.yieldUnit || 'pcs',
+                        kode_bahan: line.ingredientId || '',
+                        qty_bom: line.qty || 0,
+                        satuan: line.unit || '',
+                        is_anchor: line.isAnchor ? 'YA' : 'TIDAK'
+                    });
+                });
+            });
+
+            const varRows = computeStockVarianceRows();
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows.length ? summaryRows : [{}]), 'WIP_Batch_Summary');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detailRows.length ? detailRows : [{}]), 'WIP_Komponen_Terpakai');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(bomRows.length ? bomRows : [{}]), 'WIP_BOM_Master');
+            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(varRows.length ? varRows : [{}]), 'Stock_Variance');
+            XLSX.writeFile(wb, `sejoli-wip-audit-${dateTag}.xlsx`);
+        };
+        wrappedExport._sejoliVarExported = true;
+        window.exportWipAuditExcel = wrappedExport;
+    }
+
+    function injectVarianceSummaryInWipCard() {
+        const card = document.getElementById('sejoli-wip-history-card');
+        if (!card || document.getElementById('sejoli-wip-variance-note')) return;
+        const rows = computeStockVarianceRows().filter(r => r.stok_fisik !== '' && r.selisih !== 0);
+        const note = document.createElement('div');
+        note.id = 'sejoli-wip-variance-note';
+        note.className = 'mt-3 px-3 py-2 rounded-xl bg-[#FAF5EC] border border-[#EFE5D5] text-[11px] text-[#5C4740]';
+        note.textContent = rows.length
+            ? `Varians SO terdeteksi pada ${rows.length} item (RAW/WIP). Detail tersedia di sheet Stock_Variance saat export.`
+            : 'Belum ada selisih fisik vs sistem tercatat dari SO terakhir.';
+        card.appendChild(note);
+    }
+
+    const _origRenderBO = window.renderBackOfficeModules;
+    if (typeof _origRenderBO === 'function' && !_origRenderBO._sejoliStage4) {
+        const wrappedBO = function (...args) {
+            const res = _origRenderBO.apply(this, args);
+            injectVarianceSummaryInWipCard();
+            return res;
+        };
+        wrappedBO._sejoliStage4 = true;
+        window.renderBackOfficeModules = wrappedBO;
+    }
+
+    document.addEventListener('DOMContentLoaded', injectVarianceSummaryInWipCard);
+})();
+    </script>
+    <script>
+(function () {
+    function ensureSyncMeta() {
+        if (!window.stateV2 || typeof stateV2 !== 'object') return;
+        if (!Array.isArray(stateV2.syncQueue)) stateV2.syncQueue = [];
+        if (!stateV2.lastLocalUpdate) stateV2.lastLocalUpdate = Date.now();
+    }
+
+    function renderSyncQueueBadge() {
+        ensureSyncMeta();
+        const count = stateV2.syncQueue.length;
+        const lastLocal = new Date(stateV2.lastLocalUpdate).toLocaleTimeString('id-ID', {
+            hour: '2-digit',
+            minute: '2-digit'
+        });
+
+        let el = document.getElementById('sejoli-sync-queue-status');
+        if (!el) {
+            const host = document.querySelector('#tab-procurement .flex, aside, header') || document.body;
+            el = document.createElement('div');
+            el.id = 'sejoli-sync-queue-status';
+            el.className = 'fixed bottom-4 left-4 z-40 px-3 py-1.5 rounded-xl bg-[#2B1E1A]/95 text-[#EFE5D5] border border-[#DFD2BE]/40 text-[11px] font-semibold shadow-lg pointer-events-none';
+            document.body.appendChild(el);
+        }
+
+        el.textContent = count > 0
+            ? `Antrean Sync: ${count} item • Lokal ${lastLocal}`
+            : `Sync Bersih • Lokal ${lastLocal}`;
+    }
+
+    function flushQueueThenPull(origFn, args) {
+        ensureSyncMeta();
+        const pushFn = window.pushToCloud || window.uploadStateToCloud || window.syncOutbox;
+        if (typeof pushFn === 'function' && stateV2.syncQueue.length > 0) {
+            Promise.resolve()
+                .then(() => pushFn.call(window))
+                .then(() => {
+                    stateV2.syncQueue = [];
+                    if (typeof saveV2 === 'function') saveV2();
+                    renderSyncQueueBadge();
+                })
+                .catch(() => {})
+                .finally(() => {
+                    if (typeof origFn === 'function') origFn.apply(window, args);
+                });
+            return;
+        }
+        return typeof origFn === 'function' ? origFn.apply(window, args) : undefined;
+    }
+
+    ['syncQueueNow', 'pullFromCloud', 'syncCloudPull'].forEach(fnName => {
+        const orig = window[fnName];
+        if (typeof orig !== 'function' || orig._sejoliStage5) return;
+        const wrapped = function (...args) {
+            return flushQueueThenPull(orig, args);
+        };
+        wrapped._sejoliStage5 = true;
+        window[fnName] = wrapped;
+    });
+
+    const _origResetDemo = window.resetDemoData;
+    if (typeof _origResetDemo === 'function' && !_origResetDemo._sejoliStage5) {
+        const wrappedReset = function (...args) {
+            const res = _origResetDemo.apply(this, args);
+            ensureSyncMeta();
+            stateV2.syncQueue = [];
+            stateV2.opnameDirty = {};
+            renderSyncQueueBadge();
+            return res;
+        };
+        wrappedReset._sejoliStage5 = true;
+        window.resetDemoData = wrappedReset;
+    }
+
+    const _origSaveV2 = window.saveV2;
+    if (typeof _origSaveV2 === 'function' && !_origSaveV2._sejoliStage5) {
+        const wrappedSave = function (...args) {
+            const res = _origSaveV2.apply(this, args);
+            if (window.stateV2) stateV2.lastLocalUpdate = Date.now();
+            renderSyncQueueBadge();
+            return res;
+        };
+        wrappedSave._sejoliStage5 = true;
+        window.saveV2 = wrappedSave;
+    }
+
+    document.addEventListener('DOMContentLoaded', renderSyncQueueBadge);
+})();
+    </script>
 </body>
 </html>
