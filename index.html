@@ -7405,5 +7405,274 @@ renderAllV2();
     window.addEventListener('load', fixSejoliState);
   })();
     </script>
+    <script>
+(function () {
+  const DEFAULT_UNITS = ['kg', 'gr', 'pcs', 'pack', 'box', 'liter', 'ml', 'ikat'];
+
+  function getPRList() {
+    window.stateV2 = window.stateV2 || {};
+    const s = window.stateV2;
+    for (const key of ['prs', 'purchaseRequests', 'prList']) {
+      if (Array.isArray(s[key])) return s[key];
+    }
+    s.prs = [];
+    return s.prs;
+  }
+
+  function getIngredients() {
+    const s = window.stateV2 || {};
+    return Array.isArray(s.ingredients) ? s.ingredients : [];
+  }
+
+  function persistState() {
+    try {
+      if (typeof window.saveStateV2 === 'function') return window.saveStateV2();
+      if (typeof window.saveState === 'function') return window.saveState();
+      if (window.stateV2) {
+        localStorage.setItem('sejoli_erp_state_v2', JSON.stringify(window.stateV2));
+      }
+    } catch (_) {}
+  }
+
+  function findPRFormCard() {
+    const headings = Array.from(document.querySelectorAll('h1,h2,h3,h4,div,span'));
+    const h = headings.find(el => el.textContent && el.textContent.trim() === 'Buat Purchase Request (PR)');
+    return h ? h.closest('section,div[class*="rounded"]') || h.parentElement : null;
+  }
+
+  function findPRTableCard() {
+    const headings = Array.from(document.querySelectorAll('h1,h2,h3,h4,div,span'));
+    const h = headings.find(el => el.textContent && el.textContent.trim() === 'Daftar PR');
+    return h ? h.closest('section,div[class*="rounded"]') || h.parentElement : null;
+  }
+
+  function enhancePRForm() {
+    const card = findPRFormCard();
+    if (!card || card.dataset.sejoliPrEnhanced === '1') return;
+
+    const selects = Array.from(card.querySelectorAll('select'));
+    const itemSelect = selects[0] || null;
+    const locSelect = selects[1] || selects[selects.length - 1] || null;
+    const qtyInput = card.querySelector('input[type="number"]') || Array.from(card.querySelectorAll('input')).find(i => /^\d+$/.test((i.value || '').trim()));
+    const submitBtn = Array.from(card.querySelectorAll('button')).find(b => /simpan pr/i.test(b.textContent || ''));
+
+    // 1. Tambah destinasi SCM pada dropdown lokasi
+    if (locSelect) {
+      const hasSCM = Array.from(locSelect.options).some(o => /scm/i.test(o.value) || /scm/i.test(o.textContent));
+      if (!hasSCM) {
+        const opt = document.createElement('option');
+        opt.value = 'SCM';
+        opt.textContent = 'Supply Chain Management (SCM)';
+        locSelect.appendChild(opt);
+      }
+    }
+
+    // 2. Ganti/sembunyikan itemSelect dengan input ketik dulu baru muncul saran
+    const searchWrap = document.createElement('div');
+    searchWrap.className = 'relative mb-2';
+    searchWrap.innerHTML = `
+      <input id="sejoli-pr-item-search" type="text" autocomplete="off"
+        placeholder="Ketik nama/kode item dulu (mis. beras, ayam, tea)..."
+        class="w-full border border-[#E2D5C3] rounded-lg px-3 py-2 text-sm bg-white" />
+      <div id="sejoli-pr-item-suggestions"
+        class="hidden absolute z-30 left-0 right-0 mt-1 max-h-52 overflow-y-auto bg-white border border-[#E2D5C3] rounded-lg shadow-lg text-sm"></div>
+      <input id="sejoli-pr-item-id" type="hidden" />
+    `;
+
+    if (itemSelect && itemSelect.parentElement) {
+      itemSelect.style.display = 'none';
+      itemSelect.parentElement.insertBefore(searchWrap, itemSelect);
+    }
+
+    const searchInput = document.getElementById('sejoli-pr-item-search');
+    const suggBox = document.getElementById('sejoli-pr-item-suggestions');
+    const hiddenIdInput = document.getElementById('sejoli-pr-item-id');
+
+    // 3. Pisahkan QTY + Satuan
+    let unitSelect = document.getElementById('sejoli-pr-unit');
+    if (qtyInput && !unitSelect) {
+      const row = document.createElement('div');
+      row.className = 'grid grid-cols-3 gap-2 mb-2';
+      qtyInput.parentElement.insertBefore(row, qtyInput);
+      qtyInput.classList.add('col-span-2');
+      row.appendChild(qtyInput);
+
+      unitSelect = document.createElement('select');
+      unitSelect.id = 'sejoli-pr-unit';
+      unitSelect.className = 'border border-[#E2D5C3] rounded-lg px-2 py-2 text-sm bg-white';
+      unitSelect.innerHTML = DEFAULT_UNITS.map(u => `<option value="${u}">${u}</option>`).join('');
+      row.appendChild(unitSelect);
+    }
+
+    function renderSuggestions(query) {
+      const q = (query || '').trim().toLowerCase();
+      if (!q) {
+        suggBox.classList.add('hidden');
+        suggBox.innerHTML = '';
+        return;
+      }
+
+      const pool = getIngredients().length
+        ? getIngredients().map(i => ({
+            id: i.id || i.code || '',
+            name: i.name || '',
+            unit: i.unit || 'pcs',
+            label: `${i.id || ''} - ${i.name || ''}`.trim()
+          }))
+        : Array.from(itemSelect ? itemSelect.options : []).map(o => ({
+            id: o.value,
+            name: o.textContent,
+            unit: 'pcs',
+            label: o.textContent
+          }));
+
+      const matches = pool
+        .filter(x => x.label.toLowerCase().includes(q))
+        .slice(0, 25);
+
+      if (!matches.length) {
+        suggBox.innerHTML = `<div class="px-3 py-2 text-xs text-[#7D665E]">Tidak ada item cocok dengan "${query}".</div>`;
+        suggBox.classList.remove('hidden');
+        return;
+      }
+
+      suggBox.innerHTML = matches.map(m => `
+        <button type="button" data-id="${m.id}" data-unit="${m.unit}" data-label="${m.label.replace(/"/g, '&quot;')}"
+          class="w-full text-left px-3 py-2 hover:bg-[#FAF5EC] flex items-center justify-between border-b border-[#F5EFE6] last:border-b-0">
+          <span class="font-medium text-[#2B1E1A]">${m.label}</span>
+          <span class="text-[11px] font-mono text-[#7D665E] ml-2">${m.unit}</span>
+        </button>
+      `).join('');
+      suggBox.classList.remove('hidden');
+
+      suggBox.querySelectorAll('button[data-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.id;
+          const unit = (btn.dataset.unit || 'pcs').toLowerCase();
+          searchInput.value = btn.dataset.label;
+          hiddenIdInput.value = id;
+          if (itemSelect) {
+            itemSelect.value = id;
+            itemSelect.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          if (unitSelect) {
+            if (!Array.from(unitSelect.options).some(o => o.value === unit)) {
+              const uOpt = document.createElement('option');
+              uOpt.value = unit;
+              uOpt.textContent = unit;
+              unitSelect.appendChild(uOpt);
+            }
+            unitSelect.value = unit;
+          }
+          suggBox.classList.add('hidden');
+        });
+      });
+    }
+
+    searchInput?.addEventListener('input', e => {
+      hiddenIdInput.value = '';
+      renderSuggestions(e.target.value);
+    });
+
+    document.addEventListener('click', e => {
+      if (!searchWrap.contains(e.target)) suggBox?.classList.add('hidden');
+    });
+
+    // 4. Intercept submit agar status default PENDING (bukan langsung APPROVED) & simpan unit + lokasi
+    if (submitBtn) {
+      submitBtn.addEventListener('click', () => {
+        setTimeout(() => {
+          const prs = getPRList();
+          if (!prs.length) return;
+          const last = prs[0] && prs[0].createdAt ? prs[0] : prs[prs.length - 1];
+          const chosenUnit = unitSelect ? unitSelect.value : 'pcs';
+          const chosenLoc = locSelect ? locSelect.value : 'CK';
+          const chosenLabel = searchInput && searchInput.value ? searchInput.value : last.item;
+
+          if (hiddenIdInput?.value) {
+            last.itemId = hiddenIdInput.value;
+            last.item = chosenLabel;
+          }
+          last.unit = chosenUnit;
+          last.location = chosenLoc;
+          if (!last.status || String(last.status).toUpperCase() === 'APPROVED') {
+            last.status = 'PENDING';
+          }
+          persistState();
+          renderPRTableCustom();
+        }, 60);
+      }, true);
+    }
+
+    card.dataset.sejoliPrEnhanced = '1';
+  }
+
+  function renderPRTableCustom() {
+    const card = findPRTableCard();
+    if (!card) return;
+    const tbody = card.querySelector('tbody');
+    if (!tbody) return;
+
+    const prs = getPRList();
+    if (!prs.length) return;
+
+    tbody.innerHTML = prs.map((pr, idx) => {
+      const noPr = pr.no || pr.code || `PR-${1000 + idx}`;
+      const itemText = pr.item || pr.itemName || pr.itemId || '-';
+      const qty = pr.qty ?? pr.quantity ?? 0;
+      const unit = pr.unit || 'pcs';
+      const loc = pr.location || pr.loc || 'CK';
+      const status = String(pr.status || 'PENDING').toUpperCase();
+
+      const badgeClass =
+        status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' :
+        status === 'REJECTED' ? 'bg-rose-100 text-rose-800' :
+        'bg-amber-100 text-amber-800';
+
+      return `
+        <tr class="border-b border-[#F3ECE1] text-xs">
+          <td class="py-2 px-2 font-mono">${noPr}</td>
+          <td class="py-2 px-2">${itemText}</td>
+          <td class="py-2 px-2 font-mono whitespace-nowrap">${qty} ${unit}</td>
+          <td class="py-2 px-2 font-mono">${loc}</td>
+          <td class="py-2 px-2">
+            <span class="px-2 py-0.5 rounded-full font-semibold ${badgeClass}">${status}</span>
+          </td>
+          <td class="py-2 px-2 whitespace-nowrap">
+            <select data-pr-idx="${idx}" class="sejoli-pr-status-select border border-[#E2D5C3] rounded px-1.5 py-1 text-xs bg-white">
+              <option value="PENDING" ${status === 'PENDING' ? 'selected' : ''}>Pending</option>
+              <option value="APPROVED" ${status === 'APPROVED' ? 'selected' : ''}>Approved</option>
+              <option value="REJECTED" ${status === 'REJECTED' ? 'selected' : ''}>Tidak Disetujui</option>
+            </select>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    tbody.querySelectorAll('.sejoli-pr-status-select').forEach(sel => {
+      sel.addEventListener('change', e => {
+        const i = Number(e.target.dataset.prIdx);
+        if (!prs[i]) return;
+        prs[i].status = e.target.value;
+        persistState();
+        renderPRTableCustom();
+      });
+    });
+  }
+
+  function initPRPatch() {
+    enhancePRForm();
+    renderPRTableCustom();
+  }
+
+  window.addEventListener('load', () => {
+    initPRPatch();
+    const obs = new MutationObserver(() => {
+      enhancePRForm();
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+  });
+})();
+    </script>
 </body>
 </html>
