@@ -4471,6 +4471,259 @@ renderAllV2();
     });
 })();
     </script>
-    
+    <script>
+(function () {
+    function buildSearchableProcSelect() {
+        const sel = document.getElementById('proc-ing');
+        if (!sel || document.getElementById('proc-ing-search-wrap')) return;
+
+        // Sembunyikan <select> asli tapi tetap aktif sebagai penyimpan value untuk submit/WAC
+        sel.classList.add('hidden');
+
+        const wrap = document.createElement('div');
+        wrap.id = 'proc-ing-search-wrap';
+        wrap.className = 'relative';
+        wrap.innerHTML = `
+            <input type="text" id="proc-ing-search" autocomplete="off"
+                placeholder="Klik & ketik nama atau kode bahan..."
+                class="w-full px-3 py-2 pr-8 rounded-xl border border-[#DFD2BE] text-xs bg-white outline-none focus:border-[#B80F0A]">
+            <button type="button" id="proc-ing-clear" title="Hapus pencarian"
+                class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-[#8C6D62] hover:text-[#B80F0A] font-bold text-sm leading-none">&times;</button>
+            <div id="proc-ing-dropdown"
+                class="hidden absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-white border border-[#DFD2BE] rounded-xl shadow-xl z-40 divide-y divide-[#FAF5EC] text-xs">
+            </div>
+        `;
+        sel.insertAdjacentElement('beforebegin', wrap);
+
+        const input = document.getElementById('proc-ing-search');
+        const dropdown = document.getElementById('proc-ing-dropdown');
+        const clearBtn = document.getElementById('proc-ing-clear');
+
+        function syncInputFromSelect() {
+            const opt = sel.options[sel.selectedIndex];
+            if (opt && input !== document.activeElement) {
+                input.value = opt.textContent.trim();
+                clearBtn.classList.toggle('hidden', !input.value);
+            }
+        }
+
+        function renderOptions(query) {
+            const q = String(query || '').trim().toLowerCase();
+            const opts = Array.from(sel.options).map(o => ({
+                value: o.value,
+                label: o.textContent.trim()
+            }));
+            const filtered = q
+                ? opts.filter(o => o.label.toLowerCase().includes(q) || o.value.toLowerCase().includes(q))
+                : opts;
+
+            if (!filtered.length) {
+                dropdown.innerHTML = `<div class="px-3 py-2 text-[#7D665E]">Bahan tidak ditemukan.</div>`;
+            } else {
+                dropdown.innerHTML = filtered.slice(0, 60).map(o => `
+                    <button type="button" data-val="${o.value.replace(/"/g, '&quot;')}"
+                        class="w-full text-left px-3 py-2 hover:bg-[#FAF5EC] ${o.value === sel.value ? 'bg-[#F7C643]/25 font-bold text-[#2B1E1A]' : 'text-[#4A3832]'}">
+                        ${o.label}
+                    </button>
+                `).join('');
+            }
+
+            dropdown.querySelectorAll('button[data-val]').forEach(btn => {
+                btn.addEventListener('mousedown', function (e) {
+                    e.preventDefault();
+                    sel.value = btn.dataset.val;
+                    input.value = btn.textContent.trim();
+                    clearBtn.classList.remove('hidden');
+                    dropdown.classList.add('hidden');
+                    sel.dispatchEvent(new Event('change', { bubbles: true }));
+                });
+            });
+        }
+
+        input.addEventListener('focus', function () {
+            input.select();
+            renderOptions('');
+            dropdown.classList.remove('hidden');
+        });
+
+        input.addEventListener('input', function () {
+            clearBtn.classList.toggle('hidden', !input.value);
+            renderOptions(input.value);
+            dropdown.classList.remove('hidden');
+        });
+
+        clearBtn.addEventListener('click', function () {
+            input.value = '';
+            clearBtn.classList.add('hidden');
+            renderOptions('');
+            dropdown.classList.remove('hidden');
+            input.focus();
+        });
+
+        document.addEventListener('click', function (e) {
+            if (!wrap.contains(e.target)) {
+                dropdown.classList.add('hidden');
+                syncInputFromSelect();
+            }
+        });
+
+        sel.addEventListener('change', syncInputFromSelect);
+        syncInputFromSelect();
+    }
+
+    const _origRenderBO = window.renderBackOfficeModules;
+    if (typeof _origRenderBO === 'function') {
+        window.renderBackOfficeModules = function () {
+            _origRenderBO();
+            buildSearchableProcSelect();
+        };
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        buildSearchableProcSelect();
+    });
+})();
+    </script>
+    <script>
+(function () {
+    const TARGET_SELECT_IDS = ['waste-ing', 'wip-src-ing', 'wip-dst-ing'];
+
+    function attachSearchableSelect(selectId) {
+        const sel = document.getElementById(selectId);
+        if (!sel) return;
+
+        const wrapId = `${selectId}-search-wrap`;
+        let wrap = document.getElementById(wrapId);
+
+        if (!wrap) {
+            sel.classList.add('hidden');
+            wrap = document.createElement('div');
+            wrap.id = wrapId;
+            wrap.className = 'relative';
+            wrap.innerHTML = `
+                <input type="text" id="${selectId}-search" autocomplete="off"
+                    placeholder="Klik & ketik nama atau kode bahan..."
+                    class="w-full px-3 py-2 pr-8 rounded-xl border border-[#DFD2BE] text-xs bg-white outline-none focus:border-[#B80F0A]">
+                <button type="button" id="${selectId}-clear" title="Hapus pencarian"
+                    class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-[#8C6D62] hover:text-[#B80F0A] font-bold text-sm leading-none">&times;</button>
+                <div id="${selectId}-dropdown"
+                    class="hidden absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-white border border-[#DFD2BE] rounded-xl shadow-xl z-40 divide-y divide-[#FAF5EC] text-xs">
+                </div>
+            `;
+            sel.insertAdjacentElement('beforebegin', wrap);
+        }
+
+        const input = document.getElementById(`${selectId}-search`);
+        const dropdown = document.getElementById(`${selectId}-dropdown`);
+        const clearBtn = document.getElementById(`${selectId}-clear`);
+        if (!input || !dropdown || !clearBtn) return;
+
+        function syncInputFromSelect() {
+            const opt = sel.options[sel.selectedIndex];
+            if (opt && input !== document.activeElement) {
+                input.value = opt.textContent.trim();
+                clearBtn.classList.toggle('hidden', !input.value);
+            }
+        }
+
+        function renderOptions(query) {
+            const q = String(query || '').trim().toLowerCase();
+            const opts = Array.from(sel.options).map(o => ({
+                value: o.value,
+                label: o.textContent.trim()
+            }));
+            const filtered = q
+                ? opts.filter(o => o.label.toLowerCase().includes(q) || o.value.toLowerCase().includes(q))
+                : opts;
+
+            if (!filtered.length) {
+                dropdown.innerHTML = `<div class="px-3 py-2 text-[#7D665E]">Bahan tidak ditemukan.</div>`;
+            } else {
+                dropdown.innerHTML = filtered.slice(0, 60).map(o => `
+                    <button type="button" data-val="${o.value.replace(/"/g, '&quot;')}"
+                        class="w-full text-left px-3 py-2 hover:bg-[#FAF5EC] ${o.value === sel.value ? 'bg-[#F7C643]/25 font-bold text-[#2B1E1A]' : 'text-[#4A3832]'}">
+                        ${o.label}
+                    </button>
+                `).join('');
+            }
+
+            dropdown.querySelectorAll('button[data-val]').forEach(btn => {
+                btn.addEventListener('mousedown', function (e) {
+                    e.preventDefault();
+                    sel.value = btn.dataset.val;
+                    input.value = btn.textContent.trim();
+                    clearBtn.classList.remove('hidden');
+                    dropdown.classList.add('hidden');
+                    sel.dispatchEvent(new Event('change', { bubbles: true }));
+                });
+            });
+        }
+
+        if (!input.dataset.boundSearchable) {
+            input.dataset.boundSearchable = '1';
+
+            input.addEventListener('focus', function () {
+                input.select();
+                renderOptions('');
+                dropdown.classList.remove('hidden');
+            });
+
+            input.addEventListener('input', function () {
+                clearBtn.classList.toggle('hidden', !input.value);
+                renderOptions(input.value);
+                dropdown.classList.remove('hidden');
+            });
+
+            clearBtn.addEventListener('click', function () {
+                input.value = '';
+                clearBtn.classList.add('hidden');
+                renderOptions('');
+                dropdown.classList.remove('hidden');
+                input.focus();
+            });
+
+            document.addEventListener('click', function (e) {
+                if (!wrap.contains(e.target)) {
+                    dropdown.classList.add('hidden');
+                    syncInputFromSelect();
+                }
+            });
+
+            sel.addEventListener('change', syncInputFromSelect);
+        }
+
+        syncInputFromSelect();
+    }
+
+    function initProductionSearchableSelects() {
+        TARGET_SELECT_IDS.forEach(attachSearchableSelect);
+    }
+
+    const _origRenderBO = window.renderBackOfficeModules;
+    if (typeof _origRenderBO === 'function') {
+        window.renderBackOfficeModules = function () {
+            _origRenderBO();
+            initProductionSearchableSelects();
+        };
+    }
+
+    const _origRenderAll = window.renderAllV2;
+    if (typeof _origRenderAll === 'function') {
+        window.renderAllV2 = function () {
+            _origRenderAll();
+            initProductionSearchableSelects();
+        };
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        initProductionSearchableSelects();
+        const prodTab = document.getElementById('tab-production');
+        if (prodTab) {
+            const obs = new MutationObserver(() => initProductionSearchableSelects());
+            obs.observe(prodTab, { childList: true, subtree: true });
+        }
+    });
+})();
+    </script>
 </body>
 </html>
