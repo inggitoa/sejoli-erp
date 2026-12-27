@@ -4725,5 +4725,120 @@ renderAllV2();
     });
 })();
     </script>
+    <script>
+(function () {
+    const DRAFT_KEY = 'sejoli_active_draft_v1';
+    let hasUnsavedWork = false;
+    let deferredCloudApply = null;
+
+    function isUserEditing() {
+        const active = document.activeElement;
+        const typing = active && /^(INPUT|TEXTAREA|SELECT)$/i.test(active.tagName);
+        const openModal = Array.from(document.querySelectorAll('[id$="-modal"]'))
+            .some(m => !m.classList.contains('hidden'));
+        return Boolean(typing || openModal || hasUnsavedWork);
+    }
+
+    function snapshotFormDrafts() {
+        const fields = {};
+        document.querySelectorAll('input[id], textarea[id], select[id]').forEach(el => {
+            if (el.type === 'file' || el.type === 'password') return;
+            fields[el.id] = el.value;
+        });
+        try {
+            localStorage.setItem(DRAFT_KEY, JSON.stringify({ savedAt: Date.now(), fields }));
+        } catch (_) {}
+    }
+
+    function restoreFormDrafts() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+            if (!raw || !raw.fields) return;
+            Object.entries(raw.fields).forEach(([id, val]) => {
+                const el = document.getElementById(id);
+                if (el && document.activeElement !== el && el.type !== 'file' && !el.value) {
+                    el.value = val;
+                }
+            });
+        } catch (_) {}
+    }
+
+    function showDeferredCloudBanner() {
+        if (document.getElementById('sejoli-cloud-conflict-banner')) return;
+        const banner = document.createElement('div');
+        banner.id = 'sejoli-cloud-conflict-banner';
+        banner.className = 'fixed bottom-4 right-4 z-50 max-w-sm bg-[#2B1E1A] text-white border border-[#F7C643] rounded-2xl shadow-2xl p-4 text-xs space-y-2.5';
+        banner.innerHTML = `
+            <div class="font-extrabold text-[#F7C643]">Data Cloud Baru Terdeteksi</div>
+            <p class="text-[#EFE5D5] leading-relaxed">Kamu sedang mengedit data. Pilih cara sinkronisasi agar input tidak hilang:</p>
+            <div class="flex gap-2">
+                <button type="button" id="btn-keep-local-cloud" class="flex-1 py-2 rounded-xl bg-white/10 hover:bg-white/20 font-bold">Tetap Pakai Lokal</button>
+                <button type="button" id="btn-apply-cloud-now" class="flex-1 py-2 rounded-xl bg-[#F7C643] text-[#2B1E1A] font-extrabold">Terapkan Cloud</button>
+            </div>
+        `;
+        document.body.appendChild(banner);
+
+        document.getElementById('btn-keep-local-cloud').onclick = function () {
+            deferredCloudApply = null;
+            banner.remove();
+            if (typeof saveV2 === 'function') saveV2();
+            if (typeof showToast === 'function') showToast('Perubahan lokal dipertahankan.');
+        };
+
+        document.getElementById('btn-apply-cloud-now').onclick = function () {
+            const fn = deferredCloudApply;
+            deferredCloudApply = null;
+            hasUnsavedWork = false;
+            banner.remove();
+            if (typeof fn === 'function') fn();
+        };
+    }
+
+    // Tandai ada pekerjaan aktif saat user mengetik/mengubah form
+    document.addEventListener('input', function (e) {
+        if (e.target && /^(INPUT|TEXTAREA|SELECT)$/i.test(e.target.tagName)) {
+            hasUnsavedWork = true;
+            snapshotFormDrafts();
+        }
+    }, true);
+
+    document.addEventListener('submit', function () {
+        hasUnsavedWork = false;
+        try { localStorage.removeItem(DRAFT_KEY); } catch (_) {}
+    }, true);
+
+    // Lindungi fungsi pull/apply cloud jika bernama umum di index.html
+    ['pullFromCloud', 'applyCloudState', 'syncCloudPull', 'handleCloudSnapshot'].forEach(fnName => {
+        const orig = window[fnName];
+        if (typeof orig !== 'function') return;
+        window[fnName] = function (...args) {
+            if (isUserEditing()) {
+                snapshotFormDrafts();
+                deferredCloudApply = () => orig.apply(this, args);
+                showDeferredCloudBanner();
+                return;
+            }
+            const res = orig.apply(this, args);
+            restoreFormDrafts();
+            return res;
+        };
+    });
+
+    // Cegah toast "Data cloud ditarik" memicu reload/reset diam-diam saat mengedit
+    const origToast = window.showToast;
+    if (typeof origToast === 'function') {
+        window.showToast = function (msg, type) {
+            if (/data cloud ditarik/i.test(String(msg || '')) && isUserEditing()) {
+                snapshotFormDrafts();
+                showDeferredCloudBanner();
+                return;
+            }
+            return origToast.call(this, msg, type);
+        };
+    }
+
+    document.addEventListener('DOMContentLoaded', restoreFormDrafts);
+})();
+    </script>
 </body>
 </html>
