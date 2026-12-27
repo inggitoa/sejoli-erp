@@ -7991,7 +7991,175 @@ renderAllV2();
       syncPRTable();
     }, 150);
   };
+<script>
+(function () {
+  function getPRArray() {
+    const s = window.stateV2;
+    if (!s || typeof s !== 'object') return null;
+    for (const k of ['prs', 'purchaseRequests', 'prList']) {
+      if (Array.isArray(s[k]) && s[k].length) return s[k];
+    }
+    for (const k of Object.keys(s)) {
+      const v = s[k];
+      if (Array.isArray(v) && v.length && typeof v[0] === 'object' && ('noPr' in v[0] || 'prNo' in v[0] || 'status' in v[0])) {
+        return v;
+      }
+    }
+    return null;
+  }
 
+  function persistPR() {
+    try {
+      if (typeof window.saveStateV2 === 'function') window.saveStateV2();
+      else if (typeof window.saveState === 'function') window.saveState();
+      if (window.stateV2) {
+        localStorage.setItem('sejoli_erp_state_v2', JSON.stringify(window.stateV2));
+      }
+    } catch (_) {}
+  }
+
+  function findPRTable() {
+    const th = [...document.querySelectorAll('th')].find(t => /\bno\s*pr\b/i.test(t.textContent || ''));
+    return th ? th.closest('table') : null;
+  }
+
+  function fillFormForEdit(pr, tr, cells) {
+    const btn = [...document.querySelectorAll('button')].find(b => /simpan pr/i.test(b.textContent || ''));
+    const box = btn ? btn.closest('section,div[class*="rounded"]') || btn.parentElement : null;
+    if (!box) return;
+
+    const searchInp = box.querySelector('.sj-item-search');
+    const qtyInp = box.querySelector('input[type="number"]') ||
+      [...box.querySelectorAll('input')].find(i => !i.classList.contains('sj-item-search') && /^\d+$/.test((i.value || '').trim()));
+    const unitSel = box.querySelector('select.sj-unit-sel');
+    const selects = [...box.querySelectorAll('select')];
+    const locSel = selects.find(s => [...s.options].some(o => /central kitchen|ck|outlet|scm/i.test(o.textContent))) || selects[selects.length - 1];
+    const noteInp = [...box.querySelectorAll('input')].find(i => /catatan|note/i.test(i.placeholder || ''));
+
+    const itemText = (pr && (pr.item || pr.itemName)) || cells[1]?.textContent?.trim() || '';
+    const rawQtyText = (pr && pr.qty != null) ? String(pr.qty) : (cells[2]?.textContent?.trim() || '');
+    const qtyMatch = rawQtyText.match(/[\d.,]+/);
+    const qtyVal = qtyMatch ? qtyMatch[0].replace(',', '.') : '';
+    const unitVal = (pr && pr.unit) || (rawQtyText.replace(/[\d.,\s]/g, '').toLowerCase()) || 'kg';
+    const locVal = (pr && (pr.location || pr.loc)) || cells[3]?.textContent?.trim() || 'CK';
+
+    if (searchInp) searchInp.value = itemText;
+    if (qtyInp) {
+      qtyInp.value = qtyVal;
+      qtyInp.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    if (unitSel && [...unitSel.options].some(o => o.value === unitVal)) {
+      unitSel.value = unitVal;
+    }
+    if (locSel) {
+      if (![...locSel.options].some(o => o.value === locVal)) {
+        const op = document.createElement('option');
+        op.value = locVal;
+        op.textContent = locVal;
+        locSel.appendChild(op);
+      }
+      locSel.value = locVal;
+      locSel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (noteInp && pr?.note) noteInp.value = pr.note;
+
+    box.dataset.editingPrNo = (pr && (pr.no || pr.noPr || pr.code || pr.id)) || cells[0]?.textContent?.trim() || '';
+    if (btn) btn.textContent = 'Update PR';
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function bindEditSubmitOverride() {
+    const btn = [...document.querySelectorAll('button')].find(b => /simpan pr|update pr/i.test(b.textContent || ''));
+    if (!btn || btn.dataset.sjEditBound) return;
+    btn.dataset.sjEditBound = '1';
+
+    btn.addEventListener('click', (e) => {
+      const box = btn.closest('section,div[class*="rounded"]') || btn.parentElement;
+      const editKey = box?.dataset?.editingPrNo;
+      if (!editKey) return;
+
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      const arr = getPRArray();
+      const searchInp = box.querySelector('.sj-item-search');
+      const qtyInp = box.querySelector('input[type="number"]') ||
+        [...box.querySelectorAll('input')].find(i => !i.classList.contains('sj-item-search') && /^\d+$/.test((i.value || '').trim()));
+      const unitSel = box.querySelector('select.sj-unit-sel');
+      const selects = [...box.querySelectorAll('select')];
+      const locSel = selects.find(s => [...s.options].some(o => /central kitchen|ck|outlet|scm/i.test(o.textContent))) || selects[selects.length - 1];
+      const noteInp = [...box.querySelectorAll('input')].find(i => /catatan|note/i.test(i.placeholder || ''));
+
+      if (arr) {
+        const target = arr.find(pr => String(pr.no || pr.noPr || pr.code || pr.id || '') === editKey);
+        if (target) {
+          if (searchInp?.value) target.item = searchInp.value.trim();
+          if (qtyInp?.value !== '') target.qty = Number(qtyInp.value);
+          if (unitSel?.value) target.unit = unitSel.value;
+          if (locSel?.value) target.location = locSel.value;
+          if (noteInp) target.note = noteInp.value.trim();
+          persistPR();
+        }
+      }
+
+      delete box.dataset.editingPrNo;
+      btn.textContent = 'Simpan PR';
+      enhancePRActions();
+    }, true);
+  }
+
+  function enhancePRActions() {
+    bindEditSubmitOverride();
+    const tbl = findPRTable();
+    const tbody = tbl?.querySelector('tbody');
+    if (!tbody) return;
+    const arr = getPRArray();
+
+    [...tbody.querySelectorAll('tr')].forEach((tr, idx) => {
+      const cells = tr.querySelectorAll('td');
+      if (cells.length < 6) return;
+      const actionCell = cells[5];
+      if (actionCell.dataset.sjCrudReady === '1') return;
+
+      const pr = arr && arr[idx];
+      actionCell.dataset.sjCrudReady = '1';
+      actionCell.className = 'py-2 px-2 whitespace-nowrap';
+      actionCell.innerHTML = `
+        <div class="inline-flex items-center gap-1.5">
+          <button type="button" class="sj-pr-edit px-2 py-1 rounded border border-[#E2D5C3] bg-white hover:bg-[#FAF5EC] text-[11px] font-semibold">Edit</button>
+          <button type="button" class="sj-pr-del px-2 py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold">Hapus</button>
+        </div>
+      `;
+
+      actionCell.querySelector('.sj-pr-edit').addEventListener('click', () => {
+        fillFormForEdit(pr, tr, cells);
+      });
+
+      actionCell.querySelector('.sj-pr-del').addEventListener('click', () => {
+        const noPr = (pr && (pr.no || pr.noPr || pr.code || pr.id)) || cells[0]?.textContent?.trim() || `baris ke-${idx + 1}`;
+        if (!confirm(`Hapus PR ${noPr}?`)) return;
+        if (arr) {
+          const realIdx = pr ? arr.indexOf(pr) : idx;
+          if (realIdx >= 0) arr.splice(realIdx, 1);
+          persistPR();
+        }
+        tr.remove();
+      });
+    });
+  }
+
+  let t;
+  const tick = () => {
+    clearTimeout(t);
+    t = setTimeout(enhancePRActions, 160);
+  };
+  window.addEventListener('load', () => {
+    tick();
+    new MutationObserver(tick).observe(document.body, { childList: true, subtree: true });
+  });
+})();
+    </script>    
+     <script>
   window.addEventListener('load', () => {
     runAll();
     new MutationObserver(runAll).observe(document.body, { childList: true, subtree: true });
