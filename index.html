@@ -4840,5 +4840,434 @@ renderAllV2();
     document.addEventListener('DOMContentLoaded', restoreFormDrafts);
 })();
     </script>
+    <!-- Modal Kelola / Buat BOM WIP -->
+<div id="wip-bom-modal" class="fixed inset-0 bg-[#2B1E1A]/60 z-50 hidden items-center justify-center p-4">
+    <div class="bg-white w-full max-w-lg rounded-2xl border border-[#EFE5D5] shadow-2xl p-5 space-y-3 text-xs max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between border-b border-[#EFE5D5] pb-2">
+            <div>
+                <div class="text-[10px] uppercase tracking-wider font-bold text-[#B80F0A]">Master Resep WIP</div>
+                <h3 class="font-extrabold text-sm text-[#2B1E1A]">Buat / Edit BOM WIP</h3>
+            </div>
+            <button type="button" onclick="closeWipBomModal()" class="text-xl font-bold text-[#6E5850]">&times;</button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+                <label class="block font-bold text-[#4A3832] mb-1">Nama WIP</label>
+                <input type="text" id="wip-bom-name" placeholder="Contoh: WIP Chicken Katsu"
+                    class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] outline-none">
+            </div>
+            <div>
+                <label class="block font-bold text-[#4A3832] mb-1">Output / Yield per 1x BOM</label>
+                <div class="flex gap-1.5">
+                    <input type="number" id="wip-bom-yield" step="any" min="0.01" value="10"
+                        class="w-24 px-2.5 py-2 rounded-xl border border-[#DFD2BE] outline-none">
+                    <input type="text" id="wip-bom-yield-unit" value="pcs"
+                        class="flex-1 px-2.5 py-2 rounded-xl border border-[#DFD2BE] outline-none">
+                </div>
+            </div>
+        </div>
+
+        <div class="space-y-2">
+            <div class="flex items-center justify-between">
+                <span class="font-bold text-[#4A3832]">Komposisi Bahan Baku BOM</span>
+                <button type="button" onclick="addWipBomEditorRow()"
+                    class="px-2.5 py-1 rounded-lg bg-[#FAF5EC] border border-[#DFD2BE] font-bold text-[#2B1E1A]">+ Baris Bahan</button>
+            </div>
+            <div id="wip-bom-editor-rows" class="space-y-2"></div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 pt-2">
+            <button type="button" onclick="closeWipBomModal()" class="py-2.5 rounded-xl border border-[#DFD2BE] font-bold text-[#5C4740]">Batal</button>
+            <button type="button" onclick="saveWipBomFromModal()" class="py-2.5 rounded-xl bg-[#B80F0A] text-white font-extrabold">Simpan BOM WIP</button>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    function ensureWipBomState() {
+        if (!Array.isArray(stateV2.wipBoms)) stateV2.wipBoms = [];
+        if (!stateV2.wipBoms.length) {
+            const ings = stateV2.ingredients || [];
+            const chicken = ings.find(i => /ayam|fillet|chicken/i.test(i.name)) || ings[0];
+            const flour = ings.find(i => /tepung|panir|bumbu/i.test(i.name)) || ings[1] || chicken;
+            if (chicken) {
+                stateV2.wipBoms.push({
+                    id: 'WIP-CK',
+                    name: 'WIP Chicken Katsu',
+                    yieldQty: 10,
+                    yieldUnit: 'pcs',
+                    lines: [
+                        { ingredientId: chicken.id, qty: 1000, unit: chicken.unit || 'gr', isAnchor: true },
+                        ...(flour && flour.id !== chicken.id
+                            ? [{ ingredientId: flour.id, qty: 250, unit: flour.unit || 'gr', isAnchor: false }]
+                            : [])
+                    ]
+                });
+            }
+        }
+    }
+
+    function resolveIngredientByIdOrName(ref) {
+        const key = String(ref || '').trim().toLowerCase();
+        return (stateV2.ingredients || []).find(i =>
+            String(i.id || '').toLowerCase() === key || String(i.name || '').toLowerCase() === key
+        );
+    }
+
+    function formatWasteHistoryWithName() {
+        const prodTab = document.getElementById('tab-production');
+        if (!prodTab) return;
+        const wastes = Array.isArray(stateV2.wastes) ? stateV2.wastes : [];
+        if (!wastes.length) return;
+
+        // Cari container daftar riwayat waste di kolom A
+        const wasteCard = prodTab.querySelector('.grid > div:first-child');
+        if (!wasteCard) return;
+        const listHost = Array.from(wasteCard.querySelectorAll('div')).find(el =>
+            el.children.length === wastes.length &&
+            wastes.length > 0 &&
+            /ING-|Rp/i.test(el.textContent) &&
+            !el.querySelector('input, select, button')
+        );
+        if (!listHost) return;
+
+        listHost.innerHTML = wastes.slice(0, 25).map(w => {
+            const ing = resolveIngredientByIdOrName(w.ingredientId);
+            const labelName = ing ? `${ing.id} • ${ing.name}` : (w.ingredientName || w.ingredientId || '-');
+            const unit = ing?.unit || w.unit || 'unit';
+            const qty = Number(w.qty || 0);
+            const cost = Number(w.cost || w.totalCost || 0);
+            const fmtCost = typeof formatRp === 'function' ? formatRp(cost) : `Rp ${cost.toLocaleString('id-ID')}`;
+            return `
+                <div class="flex items-center justify-between py-2 px-3 rounded-xl bg-[#FAF5EC] border border-[#EFE5D5] text-xs">
+                    <div>
+                        <div class="font-bold text-[#2B1E1A]">${labelName}</div>
+                        <div class="text-[10px] text-[#7D665E]">-${qty} ${unit} &bull; ${w.reason || 'Waste'}</div>
+                    </div>
+                    <div class="font-extrabold text-[#B80F0A]">-${fmtCost}</div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    function getSelectedBom() {
+        ensureWipBomState();
+        const selId = document.getElementById('sejoli-wip-bom-select')?.value;
+        return stateV2.wipBoms.find(b => b.id === selId) || stateV2.wipBoms[0];
+    }
+
+    function computeScaleFactor(bom) {
+        if (!bom || !Array.isArray(bom.lines) || !bom.lines.length) return 1;
+        const anchorId = document.getElementById('sejoli-wip-anchor-select')?.value;
+        const anchorLine = bom.lines.find(l => l.ingredientId === anchorId)
+            || bom.lines.find(l => l.isAnchor)
+            || bom.lines[0];
+        const anchorQty = Math.max(0.0001, Number(anchorLine?.qty || 1));
+        const inputQty = Math.max(0, parseFloat(document.getElementById('sejoli-wip-anchor-qty')?.value) || 0);
+        return inputQty / anchorQty;
+    }
+
+    function renderWipBomPreview(bom, factor) {
+        const box = document.getElementById('sejoli-wip-bom-preview');
+        if (!box || !bom) return;
+
+        const yieldOut = (Number(bom.yieldQty || 1) * factor).toFixed(2).replace(/\.00$/, '');
+        const rowsHtml = (bom.lines || []).map(line => {
+            const ing = resolveIngredientByIdOrName(line.ingredientId);
+            const name = ing ? `${ing.id} • ${ing.name}` : line.ingredientId;
+            const bomQty = Number(line.qty || 0);
+            const scaledQty = (bomQty * factor).toFixed(2).replace(/\.00$/, '');
+            const stock = Number(ing?.stock || 0);
+            const enough = stock >= bomQty * factor;
+            return `
+                <div class="flex items-center justify-between py-1.5 border-b border-[#EFE5D5] last:border-b-0">
+                    <div>
+                        <span class="font-bold text-[#2B1E1A]">${name}</span>
+                        ${line.isAnchor ? '<span class="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-bold">Anchor</span>' : ''}
+                    </div>
+                    <div class="text-right font-mono">
+                        <span class="font-bold text-[#2B1E1A]">${scaledQty} ${line.unit || ing?.unit || ''}</span>
+                        <span class="text-[10px] ${enough ? 'text-emerald-700' : 'text-[#B80F0A] font-bold'}"> (stok: ${stock})</span>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        box.innerHTML = `
+            <div class="flex items-center justify-between mb-1.5">
+                <span class="font-bold text-[#4A3832]">BOM: ${bom.name}</span>
+                <span class="text-[10px] font-bold text-[#1f3a52]">Estimasi Hasil: ${yieldOut} ${bom.yieldUnit || 'pcs'}</span>
+            </div>
+            <div class="bg-[#FAF5EC] rounded-xl p-2.5 border border-[#EFE5D5]">${rowsHtml}</div>
+        `;
+    }
+
+    function syncAnchorOptionsFromBom(bom) {
+        const anchorSel = document.getElementById('sejoli-wip-anchor-select');
+        const unitBadge = document.getElementById('sejoli-wip-anchor-unit');
+        if (!anchorSel || !bom) return;
+
+        const lines = bom.lines || [];
+        anchorSel.innerHTML = lines.map(l => {
+            const ing = resolveIngredientByIdOrName(l.ingredientId);
+            const label = ing ? `${ing.name} (${ing.id})` : l.ingredientId;
+            return `<option value="${l.ingredientId}">${label}</option>`;
+        }).join('');
+
+        const defaultAnchor = lines.find(l => l.isAnchor) || lines[0];
+        if (defaultAnchor) {
+            anchorSel.value = defaultAnchor.ingredientId;
+            const qtyInput = document.getElementById('sejoli-wip-anchor-qty');
+            if (qtyInput && !qtyInput.dataset.touched) qtyInput.value = defaultAnchor.qty || 1000;
+            if (unitBadge) unitBadge.textContent = defaultAnchor.unit || 'gr';
+        }
+    }
+
+    function injectWipBomSection() {
+        ensureWipBomState();
+        const prodTab = document.getElementById('tab-production');
+        const wipCard = prodTab?.querySelector('.grid > div:last-child');
+        if (!wipCard || document.getElementById('sejoli-wip-bom-panel')) return;
+
+        // Sembunyikan form 1-bahan lama agar tidak membingungkan, sambil tetap menjaga integrasi data
+        const legacyForm = wipCard.querySelector('form') || wipCard.querySelector('.space-y-3, .space-y-2.5');
+        if (legacyForm && legacyForm !== wipCard.firstElementChild) {
+            legacyForm.classList.add('hidden');
+        }
+
+        const panel = document.createElement('div');
+        panel.id = 'sejoli-wip-bom-panel';
+        panel.className = 'mt-3 space-y-3 text-xs';
+        panel.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+                <label class="font-bold text-[#4A3832]">Pilih WIP (dari BOM)</label>
+                <button type="button" onclick="openWipBomModal()"
+                    class="px-2.5 py-1 rounded-lg bg-[#FAF5EC] border border-[#DFD2BE] font-bold text-[#2B1E1A]">
+                    + Buat / Edit BOM WIP
+                </button>
+            </div>
+
+            <select id="sejoli-wip-bom-select" onchange="onWipBomChange()"
+                class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] bg-white font-bold outline-none"></select>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div class="sm:col-span-2">
+                    <label class="block font-bold text-[#4A3832] mb-1">Bahan Baku Terbesar (Anchor)</label>
+                    <select id="sejoli-wip-anchor-select" onchange="onWipAnchorChange()"
+                        class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] bg-white outline-none"></select>
+                </div>
+                <div>
+                    <label class="block font-bold text-[#4A3832] mb-1">Qty Dipakai (<span id="sejoli-wip-anchor-unit">gr</span>)</label>
+                    <input type="number" id="sejoli-wip-anchor-qty" step="any" min="0.01"
+                        oninput="this.dataset.touched='1'; refreshWipBomPreview()"
+                        class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] outline-none font-bold">
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between">
+                <button type="button" id="sejoli-toggle-bom-btn" onclick="toggleWipBomPreview()"
+                    class="px-3 py-1.5 rounded-xl bg-[#FAF5EC] border border-[#DFD2BE] font-bold text-[#4A3832]">
+                    Lihat BOM WIP (Disembunyikan)
+                </button>
+                <span id="sejoli-wip-scale-badge" class="text-[11px] font-bold text-[#6E5850]">Skala: 1.00x</span>
+            </div>
+
+            <div id="sejoli-wip-bom-preview" class="hidden"></div>
+
+            <input type="text" id="sejoli-wip-note" placeholder="Catatan batch produksi (opsional)"
+                class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] outline-none">
+
+            <button type="button" onclick="processWipBomBatch()"
+                class="w-full py-2.5 rounded-xl bg-[#F7C643] text-[#2B1E1A] font-extrabold hover:brightness-95">
+                Proses Batch WIP (Sesuai BOM)
+            </button>
+        `;
+        wipCard.appendChild(panel);
+
+        const bomSel = document.getElementById('sejoli-wip-bom-select');
+        bomSel.innerHTML = stateV2.wipBoms.map(b =>
+            `<option value="${b.id}">${b.name} (Yield: ${b.yieldQty} ${b.yieldUnit || 'pcs'})</option>`
+        ).join('');
+
+        onWipBomChange();
+    }
+
+    window.onWipBomChange = function () {
+        const bom = getSelectedBom();
+        const qtyInput = document.getElementById('sejoli-wip-anchor-qty');
+        if (qtyInput) delete qtyInput.dataset.touched;
+        syncAnchorOptionsFromBom(bom);
+        refreshWipBomPreview();
+    };
+
+    window.onWipAnchorChange = function () {
+        const bom = getSelectedBom();
+        const anchorId = document.getElementById('sejoli-wip-anchor-select')?.value;
+        const line = (bom?.lines || []).find(l => l.ingredientId === anchorId);
+        const unitBadge = document.getElementById('sejoli-wip-anchor-unit');
+        const qtyInput = document.getElementById('sejoli-wip-anchor-qty');
+        if (unitBadge && line) unitBadge.textContent = line.unit || 'gr';
+        if (qtyInput && line && !qtyInput.dataset.touched) qtyInput.value = line.qty || 1;
+        refreshWipBomPreview();
+    };
+
+    window.toggleWipBomPreview = function () {
+        const box = document.getElementById('sejoli-wip-bom-preview');
+        const btn = document.getElementById('sejoli-toggle-bom-btn');
+        if (!box || !btn) return;
+        const willShow = box.classList.contains('hidden');
+        box.classList.toggle('hidden', !willShow);
+        btn.textContent = willShow ? 'Sembunyikan BOM WIP' : 'Lihat BOM WIP (Disembunyikan)';
+        refreshWipBomPreview();
+    };
+
+    window.refreshWipBomPreview = function () {
+        const bom = getSelectedBom();
+        const factor = computeScaleFactor(bom);
+        const badge = document.getElementById('sejoli-wip-scale-badge');
+        if (badge) badge.textContent = `Skala: ${factor.toFixed(2)}x`;
+        renderWipBomPreview(bom, factor);
+    };
+
+    window.openWipBomModal = function () {
+        const host = document.getElementById('wip-bom-editor-rows');
+        document.getElementById('wip-bom-name').value = '';
+        document.getElementById('wip-bom-yield').value = '10';
+        document.getElementById('wip-bom-yield-unit').value = 'pcs';
+        host.innerHTML = '';
+        addWipBomEditorRow(true);
+        const modal = document.getElementById('wip-bom-modal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+    };
+
+    window.closeWipBomModal = function () {
+        const modal = document.getElementById('wip-bom-modal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    };
+
+    window.addWipBomEditorRow = function (isAnchorDefault = false) {
+        const host = document.getElementById('wip-bom-editor-rows');
+        const options = (stateV2.ingredients || []).map(i =>
+            `<option value="${i.id}">${i.id} - ${i.name} (${i.unit || 'gr'})</option>`
+        ).join('');
+        const row = document.createElement('div');
+        row.className = 'wip-bom-row grid grid-cols-12 gap-1.5 items-center';
+        row.innerHTML = `
+            <select class="col-span-6 px-2 py-1.5 rounded-lg border border-[#DFD2BE] bg-white">${options}</select>
+            <input type="number" step="any" min="0.01" placeholder="Qty" class="col-span-3 px-2 py-1.5 rounded-lg border border-[#DFD2BE]">
+            <label class="col-span-2 flex items-center gap-1 text-[10px] font-bold">
+                <input type="radio" name="wip-anchor-radio" ${isAnchorDefault ? 'checked' : ''}> Utama
+            </label>
+            <button type="button" onclick="this.parentElement.remove()" class="col-span-1 text-[#B80F0A] font-bold">&times;</button>
+        `;
+        host.appendChild(row);
+    };
+
+    window.saveWipBomFromModal = function () {
+        ensureWipBomState();
+        const name = (document.getElementById('wip-bom-name').value || '').trim();
+        const yieldQty = Math.max(0.01, parseFloat(document.getElementById('wip-bom-yield').value) || 1);
+        const yieldUnit = (document.getElementById('wip-bom-yield-unit').value || 'pcs').trim();
+        if (!name) return;
+
+        const lines = [];
+        document.querySelectorAll('#wip-bom-editor-rows .wip-bom-row').forEach(row => {
+            const ingId = row.querySelector('select')?.value;
+            const qty = Math.max(0, parseFloat(row.querySelector('input[type="number"]')?.value) || 0);
+            const isAnchor = Boolean(row.querySelector('input[type="radio"]')?.checked);
+            if (!ingId || qty <= 0) return;
+            const ing = resolveIngredientByIdOrName(ingId);
+            lines.push({ ingredientId: ingId, qty, unit: ing?.unit || 'gr', isAnchor });
+        });
+        if (!lines.length) return;
+        if (!lines.some(l => l.isAnchor)) lines[0].isAnchor = true;
+
+        const bom = {
+            id: 'WIP-' + Date.now().toString().slice(-4),
+            name,
+            yieldQty,
+            yieldUnit,
+            lines
+        };
+        stateV2.wipBoms.unshift(bom);
+        saveV2();
+        closeWipBomModal();
+
+        const bomSel = document.getElementById('sejoli-wip-bom-select');
+        if (bomSel) {
+            bomSel.innerHTML = stateV2.wipBoms.map(b =>
+                `<option value="${b.id}">${b.name} (Yield: ${b.yieldQty} ${b.yieldUnit || 'pcs'})</option>`
+            ).join('');
+            bomSel.value = bom.id;
+            onWipBomChange();
+        }
+        if (typeof showToast === 'function') showToast(`BOM WIP "${name}" tersimpan.`);
+    };
+
+    window.processWipBomBatch = function () {
+        const bom = getSelectedBom();
+        if (!bom) return;
+        const factor = computeScaleFactor(bom);
+        if (factor <= 0) return;
+
+        let totalBatchCost = 0;
+        const consumed = [];
+
+        (bom.lines || []).forEach(line => {
+            const ing = resolveIngredientByIdOrName(line.ingredientId);
+            if (!ing) return;
+            const usedQty = Number(line.qty || 0) * factor;
+            ing.stock = Math.max(0, Number(ing.stock || 0) - usedQty);
+            const cost = usedQty * Number(ing.unitCost || 0);
+            totalBatchCost += cost;
+            consumed.push({ ingredientId: ing.id, name: ing.name, usedQty, unit: line.unit || ing.unit || 'gr' });
+        });
+
+        const producedQty = Number(bom.yieldQty || 1) * factor;
+        const note = (document.getElementById('sejoli-wip-note')?.value || '').trim();
+
+        stateV2.wipLogs = Array.isArray(stateV2.wipLogs) ? stateV2.wipLogs : [];
+        stateV2.wipLogs.unshift({
+            id: 'BATCH-' + Date.now().toString().slice(-5),
+            timestamp: new Date().toLocaleString('id-ID'),
+            bomId: bom.id,
+            wipName: bom.name,
+            scaleFactor: Number(factor.toFixed(4)),
+            producedQty,
+            yieldUnit: bom.yieldUnit || 'pcs',
+            totalCost: Math.round(totalBatchCost),
+            note,
+            consumed
+        });
+
+        if (typeof addAudit === 'function') {
+            addAudit('WIP_BOM_BATCH', `${bom.name} x${factor.toFixed(2)} (hasil ${producedQty} ${bom.yieldUnit || 'pcs'})`);
+        }
+        saveV2();
+        if (typeof renderAllV2 === 'function') renderAllV2();
+        injectWipBomSection();
+        formatWasteHistoryWithName();
+        if (typeof showToast === 'function') showToast(`Batch ${bom.name} (${producedQty} ${bom.yieldUnit || 'pcs'}) diproses.`);
+    };
+
+    const _origRenderBO = window.renderBackOfficeModules;
+    if (typeof _origRenderBO === 'function') {
+        window.renderBackOfficeModules = function () {
+            _origRenderBO();
+            injectWipBomSection();
+            formatWasteHistoryWithName();
+        };
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        injectWipBomSection();
+        formatWasteHistoryWithName();
+    });
+})();
+    </script>
 </body>
 </html>
