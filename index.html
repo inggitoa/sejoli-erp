@@ -7203,5 +7203,60 @@ renderAllV2();
     setTimeout(runRepair, 300);
 })();
     </script>
+    <script>
+(function () {
+    if (window.__sejoliP2pSidebarFixed) return;
+    window.__sejoliP2pSidebarFixed = true;
+
+    const origInsertBefore = Node.prototype.insertBefore;
+    if (!Node.prototype._sejoliSafeInsertBefore) {
+        Node.prototype._sejoliSafeInsertBefore = true;
+        Node.prototype.insertBefore = function (newNode, refNode) {
+            if (refNode && refNode.parentNode !== this) {
+                if (refNode.parentNode && typeof refNode.parentNode.insertBefore === 'function') {
+                    return origInsertBefore.call(refNode.parentNode, newNode, refNode);
+                }
+                return this.appendChild(newNode);
+            }
+            return origInsertBefore.call(this, newNode, refNode);
+        };
+    }
+
+    function ensureP2pNavButtonSafe() {
+        if (document.getElementById('nav-btn-p2p-gd')) return;
+        const aside = document.querySelector('aside');
+        if (!aside) return;
+
+        const btn = document.createElement('button');
+        btn.id = 'nav-btn-p2p-gd';
+        btn.type = 'button';
+        btn.className = 'w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-[#EFE5D5] hover:bg-white/10 flex items-center justify-between mt-1';
+        btn.innerHTML = '<span>PR / PO / Receiving / GD</span><span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F7C643] text-[#2B1E1A]">NEW</span>';
+        btn.onclick = function () {
+            if (typeof window.openP2PAndGdTab === 'function') {
+                window.openP2PAndGdTab();
+                return;
+            }
+            document.querySelectorAll('main > section[id^="tab-"]').forEach(sec => sec.classList.add('hidden'));
+            document.getElementById('tab-p2p-gd')?.classList.remove('hidden');
+        };
+
+        const exportBtn = Array.from(aside.querySelectorAll('button')).find(b => /export laporan/i.test(b.textContent || ''));
+        if (exportBtn && exportBtn.parentNode) {
+            exportBtn.parentNode.insertBefore(btn, exportBtn);
+        } else {
+            const nav = aside.querySelector('nav') || aside;
+            nav.appendChild(btn);
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', ensureP2pNavButtonSafe);
+    } else {
+        ensureP2pNavButtonSafe();
+    }
+    setTimeout(ensureP2pNavButtonSafe, 250);
+})();
+    </script>
 </body>
 </html>
