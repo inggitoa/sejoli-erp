@@ -7674,5 +7674,211 @@ renderAllV2();
   });
 })();
     </script>
+    <script>
+(function () {
+  const DEFAULT_UNITS = ['kg', 'gr', 'pcs', 'pack', 'box', 'liter', 'ml', 'ikat'];
+
+  function findCardByText(regex) {
+    const els = Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,div,span,p,button'));
+    const hit = els.find(el => {
+      if (el.children.length > 2) return false;
+      const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      return regex.test(t);
+    });
+    if (!hit) return null;
+    return hit.closest('section,article,form') || hit.parentElement?.parentElement || hit.parentElement;
+  }
+
+  function findPRArray() {
+    const s = window.stateV2;
+    if (!s || typeof s !== 'object') return null;
+    for (const k of Object.keys(s)) {
+      const v = s[k];
+      if (Array.isArray(v) && v.length && v[0] && (v[0].noPr || v[0].prNo || v[0].itemId || /PR-/.test(JSON.stringify(v[0])))) {
+        return { owner: s, key: k, arr: v };
+      }
+    }
+    for (const k of ['prs', 'purchaseRequests', 'prList', 'pr_items']) {
+      if (Array.isArray(s[k])) return { owner: s, key: k, arr: s[k] };
+    }
+    s.prs = [];
+    return { owner: s, key: 'prs', arr: s.prs };
+  }
+
+  function persist() {
+    try {
+      if (typeof window.saveStateV2 === 'function') window.saveStateV2();
+      else if (typeof window.saveState === 'function') window.saveState();
+      if (window.stateV2) localStorage.setItem('sejoli_erp_state_v2', JSON.stringify(window.stateV2));
+    } catch (_) {}
+  }
+
+  function enhancePR() {
+    const formCard = findCardByText(/buat purchase request/i);
+    if (!formCard) {
+      console.warn('[SejoliPR] Form PR belum ditemukan');
+      return;
+    }
+
+    const selects = Array.from(formCard.querySelectorAll('select'));
+    const itemSelect = selects[0] || null;
+    const locSelect = selects.length > 1 ? selects[selects.length - 1] : null;
+    const qtyInput = formCard.querySelector('input[type="number"]') ||
+      Array.from(formCard.querySelectorAll('input')).find(i => !i.id?.startsWith('sejoli-pr') && /^\d+$/.test((i.value || '').trim()));
+    const submitBtn = Array.from(formCard.querySelectorAll('button')).find(b => /simpan pr/i.test(b.textContent || ''));
+
+    // Destinasi SCM
+    if (locSelect && !Array.from(locSelect.options).some(o => /scm/i.test(o.value + o.textContent))) {
+      const opt = document.createElement('option');
+      opt.value = 'SCM';
+      opt.textContent = 'SCM';
+      locSelect.appendChild(opt);
+    }
+
+    // Input item ketik dulu baru muncul saran
+    if (itemSelect && !document.getElementById('sejoli-pr-item-search')) {
+      const wrap = document.createElement('div');
+      wrap.className = 'relative mb-2';
+      wrap.innerHTML = `
+        <input id="sejoli-pr-item-search" type="text" autocomplete="off"
+          placeholder="Ketik nama/kode item dulu baru muncul..."
+          class="w-full border border-[#E2D5C3] rounded-lg px-3 py-2 text-sm bg-white" />
+        <div id="sejoli-pr-item-suggestions"
+          class="hidden absolute z-40 left-0 right-0 mt-1 max-h-52 overflow-y-auto bg-white border border-[#E2D5C3] rounded-lg shadow-lg text-sm"></div>
+        <input id="sejoli-pr-item-id" type="hidden" />
+      `;
+      itemSelect.style.display = 'none';
+      itemSelect.parentElement.insertBefore(wrap, itemSelect);
+
+      const input = document.getElementById('sejoli-pr-item-search');
+      const box = document.getElementById('sejoli-pr-item-suggestions');
+      const hid = document.getElementById('sejoli-pr-item-id');
+
+      const renderSugg = (q) => {
+        const term = (q || '').trim().toLowerCase();
+        if (!term) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+        const ings = Array.isArray(window.stateV2?.ingredients) ? window.stateV2.ingredients : [];
+        const pool = ings.length
+          ? ings.map(i => ({ id: i.id || '', unit: i.unit || 'pcs', label: `${i.id || ''} - ${i.name || ''}`.trim() }))
+          : Array.from(itemSelect.options).map(o => ({ id: o.value, unit: 'pcs', label: o.textContent.trim() }));
+        const matches = pool.filter(x => x.label.toLowerCase().includes(term)).slice(0, 25);
+        box.innerHTML = matches.length
+          ? matches.map(m => `<button type="button" data-id="${m.id}" data-unit="${m.unit}" class="w-full text-left px-3 py-2 hover:bg-[#FAF5EC] border-b border-[#F5EFE6] last:border-b-0 flex justify-between"><span>${m.label}</span><span class="text-xs font-mono text-[#7D665E]">${m.unit}</span></button>`).join('')
+          : `<div class="px-3 py-2 text-xs text-[#7D665E]">Tidak ada item cocok.</div>`;
+        box.classList.remove('hidden');
+        box.querySelectorAll('button[data-id]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            input.value = btn.firstChild.textContent;
+            hid.value = btn.dataset.id;
+            itemSelect.value = btn.dataset.id;
+            itemSelect.dispatchEvent(new Event('change', { bubbles: true }));
+            const unitSel = document.getElementById('sejoli-pr-unit');
+            const u = (btn.dataset.unit || 'pcs').toLowerCase();
+            if (unitSel) {
+              if (!Array.from(unitSel.options).some(o => o.value === u)) {
+                const op = document.createElement('option'); op.value = u; op.textContent = u; unitSel.appendChild(op);
+              }
+              unitSel.value = u;
+            }
+            box.classList.add('hidden');
+          });
+        });
+      };
+
+      input.addEventListener('input', e => { hid.value = ''; renderSugg(e.target.value); });
+      document.addEventListener('click', e => { if (!wrap.contains(e.target)) box.classList.add('hidden'); });
+    }
+
+    // QTY + Satuan
+    if (qtyInput && !document.getElementById('sejoli-pr-unit')) {
+      const row = document.createElement('div');
+      row.className = 'grid grid-cols-3 gap-2 mb-2';
+      qtyInput.parentElement.insertBefore(row, qtyInput);
+      qtyInput.classList.add('col-span-2');
+      row.appendChild(qtyInput);
+      const unitSel = document.createElement('select');
+      unitSel.id = 'sejoli-pr-unit';
+      unitSel.className = 'border border-[#E2D5C3] rounded-lg px-2 py-2 text-sm bg-white';
+      unitSel.innerHTML = DEFAULT_UNITS.map(u => `<option value="${u}">${u}</option>`).join('');
+      row.appendChild(unitSel);
+    }
+
+    // Simpan PR: default PENDING (bukan APPROVED) + unit + lokasi
+    if (submitBtn && !submitBtn.dataset.sejoliPrBound) {
+      submitBtn.dataset.sejoliPrBound = '1';
+      submitBtn.addEventListener('click', () => {
+        setTimeout(() => {
+          const found = findPRArray();
+          if (!found || !found.arr.length) return;
+          const target = found.arr[0];
+          const unitSel = document.getElementById('sejoli-pr-unit');
+          const input = document.getElementById('sejoli-pr-item-search');
+          const hid = document.getElementById('sejoli-pr-item-id');
+          if (hid?.value) { target.itemId = hid.value; target.item = input?.value || target.item; }
+          if (unitSel?.value) target.unit = unitSel.value;
+          if (locSelect?.value) target.location = locSelect.value;
+          if (!target.status || String(target.status).toUpperCase() === 'APPROVED') target.status = 'PENDING';
+          persist();
+          renderPRTable();
+        }, 80);
+      }, true);
+    }
+  }
+
+  function renderPRTable() {
+    const tableCard = findCardByText(/^daftar pr$/i);
+    const tbody = tableCard?.querySelector('tbody');
+    const found = findPRArray();
+    if (!tbody || !found || !found.arr.length) return;
+
+    tbody.innerHTML = found.arr.map((pr, idx) => {
+      const no = pr.no || pr.code || pr.id || `PR-${idx + 1}`;
+      const item = pr.item || pr.itemName || pr.itemId || '-';
+      const qty = pr.qty ?? pr.quantity ?? 0;
+      const unit = pr.unit || 'pcs';
+      const loc = pr.location || pr.loc || 'CK';
+      const st = String(pr.status || 'PENDING').toUpperCase();
+      const cls = st === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' : st === 'REJECTED' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800';
+      return `
+        <tr class="border-b border-[#F3ECE1] text-xs">
+          <td class="py-2 px-2 font-mono">${no}</td>
+          <td class="py-2 px-2">${item}</td>
+          <td class="py-2 px-2 font-mono whitespace-nowrap">${qty} ${unit}</td>
+          <td class="py-2 px-2 font-mono">${loc}</td>
+          <td class="py-2 px-2"><span class="px-2 py-0.5 rounded-full font-semibold ${cls}">${st}</span></td>
+          <td class="py-2 px-2 whitespace-nowrap">
+            <select data-pr-idx="${idx}" class="sejoli-pr-st border border-[#E2D5C3] rounded px-1.5 py-1 text-xs bg-white">
+              <option value="PENDING" ${st === 'PENDING' ? 'selected' : ''}>Pending</option>
+              <option value="APPROVED" ${st === 'APPROVED' ? 'selected' : ''}>Approved</option>
+              <option value="REJECTED" ${st === 'REJECTED' ? 'selected' : ''}>Tidak Disetujui</option>
+            </select>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    tbody.querySelectorAll('.sejoli-pr-st').forEach(sel => {
+      sel.addEventListener('change', e => {
+        const i = Number(e.target.dataset.prIdx);
+        if (!found.arr[i]) return;
+        found.arr[i].status = e.target.value;
+        persist();
+        renderPRTable();
+      });
+    });
+  }
+
+  let timer;
+  const run = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { enhancePR(); renderPRTable(); }, 120);
+  };
+  window.addEventListener('load', () => {
+    run();
+    new MutationObserver(run).observe(document.body, { childList: true, subtree: true });
+  });
+})();
+    </script>
+</body>
 </body>
 </html>
