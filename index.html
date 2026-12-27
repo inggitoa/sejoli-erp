@@ -7674,18 +7674,66 @@ renderAllV2();
   });
 })();
     </script>
-<script>
+    <script>
 (function () {
-  const UNITS = ['kg', 'gr', 'pcs', 'pack', 'box', 'liter', 'ml', 'ikat'];
+  if (window.__SEJOLI_P2P_GD_PATCH_LOADED__) return;
+  window.__SEJOLI_P2P_GD_PATCH_LOADED__ = true;
 
-  function cleanupDuplicates(formBox) {
-    // Hapus duplikat wrapper lama agar tidak numpuk
-    ['#sejoli-pr-item-search', '#sj-pr-search'].forEach(sel => {
-      const els = [...formBox.querySelectorAll(sel)];
-      els.slice(1).forEach(el => el.closest('.relative')?.remove());
-    });
-    const unitSels = [...formBox.querySelectorAll('#sejoli-pr-unit, #sj-pr-unit')];
-    unitSels.slice(1).forEach(u => u.remove());
+  const UNITS = ['kg', 'gr', 'pcs', 'pack', 'box', 'liter', 'ml', 'ikat'];
+  const LOCATIONS = [
+    { value: 'CK', label: 'Central Kitchen (CK)' },
+    { value: 'OUTLET_ITB', label: 'Outlet ITB' },
+    { value: 'TNG-01', label: 'TNG-01' },
+    { value: 'SCM', label: 'SCM' }
+  ];
+
+  // 1. Guard stateV2 & locStocks (cegah .filter undefined & key TNG-01 undefined)
+  function ensureP2PState() {
+    window.stateV2 = window.stateV2 || {};
+    const s = window.stateV2;
+
+    for (const k of [
+      'ingredients', 'prs', 'purchaseRequests', 'pos', 'purchaseOrders',
+      'grns', 'receivings', 'deliveries', 'gds', 'transfers', 'purchases'
+    ]) {
+      if (!Array.isArray(s[k])) s[k] = [];
+    }
+
+    if (!s.locStocks || typeof s.locStocks !== 'object') s.locStocks = {};
+    for (const ing of s.ingredients) {
+      if (!ing || !ing.id) continue;
+      const cur = s.locStocks[ing.id];
+      const base = (cur && typeof cur === 'object') ? cur : {};
+      for (const loc of ['CK', 'OUTLET_ITB', 'TNG-01', 'SCM']) {
+        if (typeof base[loc] !== 'number' || Number.isNaN(base[loc])) base[loc] = 0;
+      }
+      s.locStocks[ing.id] = base;
+    }
+  }
+
+  function persistP2P() {
+    try {
+      if (typeof window.saveStateV2 === 'function') window.saveStateV2();
+      else if (typeof window.saveState === 'function') window.saveState();
+      if (window.stateV2) {
+        localStorage.setItem('sejoli_erp_state_v2', JSON.stringify(window.stateV2));
+      }
+    } catch (_) {}
+  }
+
+  function getPRArray() {
+    ensureP2PState();
+    const s = window.stateV2;
+    for (const k of ['prs', 'purchaseRequests', 'prList']) {
+      if (Array.isArray(s[k]) && s[k].length) return s[k];
+    }
+    for (const k of Object.keys(s)) {
+      const v = s[k];
+      if (Array.isArray(v) && v.length && typeof v[0] === 'object' && ('noPr' in v[0] || 'prNo' in v[0] || 'status' in v[0])) {
+        return v;
+      }
+    }
+    return s.prs;
   }
 
   function findPRForm() {
@@ -7704,132 +7752,157 @@ renderAllV2();
     return th ? th.closest('table') : null;
   }
 
-  function getPRArray() {
-    const s = window.stateV2;
-    if (!s || typeof s !== 'object') return null;
-    for (const k of Object.keys(s)) {
-      const v = s[k];
-      if (Array.isArray(v) && v.length && typeof v[0] === 'object' && ('noPr' in v[0] || 'prNo' in v[0] || 'status' in v[0])) {
-        return v;
-      }
-    }
-    return null;
+  function cleanLegacyPRNodes(box) {
+    box.querySelectorAll(
+      '#sejoli-pr-item-search, #sj-pr-search, #sj-pr-search-single, ' +
+      '#sejoli-pr-unit, #sj-pr-unit, #sj-pr-unit-single, .sj-pr-unit-wrap, .sj-item-wrap'
+    ).forEach(el => {
+      const wrap = el.closest('.relative') || el.closest('.sj-pr-unit-wrap');
+      if (wrap && wrap !== box) wrap.remove();
+      else el.remove();
+    });
+    box.querySelectorAll('select.hidden, input.hidden').forEach(el => {
+      el.classList.remove('hidden');
+      el.style.display = '';
+    });
   }
 
-  function saveLocal() {
-    try {
-      if (typeof window.saveStateV2 === 'function') window.saveStateV2();
-      else if (typeof window.saveState === 'function') window.saveState();
-      if (window.stateV2) localStorage.setItem('sejoli_erp_state_v2', JSON.stringify(window.stateV2));
-    } catch (_) {}
-  }
-
-  function syncForm() {
+  function syncPRForm() {
     const box = findPRForm();
     if (!box) return;
-    cleanupDuplicates(box);
 
-    const selects = [...box.querySelectorAll('select')];
-    const itemSel = selects.find(s => !['sejoli-pr-unit', 'sj-pr-unit'].includes(s.id) && s.options.length > 3) || selects[0];
-    const locSel = selects.find(s => [...s.options].some(o => /central kitchen|ck|outlet/i.test(o.textContent))) || selects[selects.length - 1];
-
-    // 1. Tambah destinasi SCM
-    if (locSel && ![...locSel.options].some(o => /\bscm\b/i.test(o.value + ' ' + o.textContent))) {
-      const op = document.createElement('option');
-      op.value = 'SCM';
-      op.textContent = 'SCM';
-      locSel.appendChild(op);
+    if (!box.dataset.sejoliPrCleanV3) {
+      cleanLegacyPRNodes(box);
+      box.dataset.sejoliPrCleanV3 = '1';
     }
 
-    // 2. Satu input item saja (ketik dulu baru muncul saran)
-    if (itemSel && !box.querySelector('#sj-pr-search-single')) {
+    const selects = [...box.querySelectorAll('select')];
+    const itemSel = selects.find(s => !s.classList.contains('sj-unit-sel') && s.options.length > 3) || selects[0];
+    const locSel = selects.find(s => [...s.options].some(o => /central kitchen|ck|outlet|scm/i.test(o.textContent))) || selects[selects.length - 1];
+
+    // Destinasi permintaan: pastikan CK, OUTLET_ITB, TNG-01, dan SCM tersedia
+    if (locSel) {
+      for (const loc of LOCATIONS) {
+        const exists = [...locSel.options].some(o =>
+          o.value.toUpperCase() === loc.value || new RegExp(`\\b${loc.value}\\b`, 'i').test(o.textContent)
+        );
+        if (!exists) {
+          const opt = document.createElement('option');
+          opt.value = loc.value;
+          opt.textContent = loc.label;
+          locSel.appendChild(opt);
+        }
+      }
+    }
+
+    // Pilihan item: ketik dulu baru muncul saran
+    if (itemSel && !box.querySelector('.sj-item-search')) {
       const wrap = document.createElement('div');
-      wrap.className = 'relative mb-2 w-full';
+      wrap.className = 'relative mb-2 w-full sj-item-wrap';
       wrap.innerHTML = `
-        <input id="sj-pr-search-single" type="text" autocomplete="off"
+        <input type="text" autocomplete="off"
           placeholder="Ketik nama/kode item dulu baru muncul..."
-          class="w-full border border-[#E2D5C3] rounded-lg px-3 py-2 text-sm bg-white" />
-        <div id="sj-pr-sugg-single" class="hidden absolute z-50 left-0 right-0 mt-1 max-h-52 overflow-y-auto bg-white border border-[#E2D5C3] rounded-lg shadow-lg text-sm"></div>
+          class="sj-item-search w-full border border-[#E2D5C3] rounded-lg px-3 py-2 text-sm bg-white" />
+        <div class="sj-item-sugg hidden absolute z-50 left-0 right-0 mt-1 max-h-52 overflow-y-auto bg-white border border-[#E2D5C3] rounded-lg shadow-lg text-sm"></div>
       `;
       itemSel.classList.add('hidden');
       itemSel.parentElement.insertBefore(wrap, itemSel);
 
-      const inp = wrap.querySelector('#sj-pr-search-single');
-      const boxSugg = wrap.querySelector('#sj-pr-sugg-single');
+      const inp = wrap.querySelector('.sj-item-search');
+      const sugg = wrap.querySelector('.sj-item-sugg');
 
       inp.addEventListener('input', () => {
         const q = inp.value.trim().toLowerCase();
-        if (!q) { boxSugg.classList.add('hidden'); return; }
+        if (!q) {
+          sugg.classList.add('hidden');
+          sugg.innerHTML = '';
+          return;
+        }
         const ings = Array.isArray(window.stateV2?.ingredients) ? window.stateV2.ingredients : [];
         const pool = ings.length
           ? ings.map(x => ({ id: x.id, unit: x.unit || 'pcs', label: `${x.id} - ${x.name}` }))
           : [...itemSel.options].map(o => ({ id: o.value, unit: 'pcs', label: o.textContent.trim() }));
-        const hits = pool.filter(x => x.label.toLowerCase().includes(q)).slice(0, 25);
-        boxSugg.innerHTML = hits.length
-          ? hits.map(h => `<button type="button" data-id="${h.id}" data-unit="${h.unit}" class="w-full text-left px-3 py-2 hover:bg-[#FAF5EC] flex justify-between border-b border-[#F5EFE6] last:border-b-0"><span>${h.label}</span><span class="text-xs font-mono text-[#7D665E]">${h.unit}</span></button>`).join('')
-          : `<div class="px-3 py-2 text-xs text-[#7D665E]">Tidak ada item cocok.</div>`;
-        boxSugg.classList.remove('hidden');
 
-        boxSugg.querySelectorAll('button[data-id]').forEach(b => {
+        const hits = pool.filter(x => x.label.toLowerCase().includes(q)).slice(0, 25);
+        sugg.innerHTML = hits.length
+          ? hits.map(h => `
+              <button type="button" data-id="${h.id}" data-unit="${h.unit}"
+                class="w-full text-left px-3 py-2 hover:bg-[#FAF5EC] flex justify-between border-b border-[#F5EFE6] last:border-b-0">
+                <span>${h.label}</span>
+                <span class="text-xs font-mono text-[#7D665E]">${h.unit}</span>
+              </button>
+            `).join('')
+          : `<div class="px-3 py-2 text-xs text-[#7D665E]">Tidak ada item cocok.</div>`;
+        sugg.classList.remove('hidden');
+
+        sugg.querySelectorAll('button[data-id]').forEach(b => {
           b.addEventListener('click', () => {
             inp.value = b.firstChild.textContent;
             itemSel.value = b.dataset.id;
             itemSel.dispatchEvent(new Event('change', { bubbles: true }));
-            const uSel = box.querySelector('#sj-pr-unit-single');
+            const uSel = box.querySelector('select.sj-unit-sel');
             const u = (b.dataset.unit || 'pcs').toLowerCase();
             if (uSel) {
               if (![...uSel.options].some(o => o.value === u)) {
-                const op = document.createElement('option'); op.value = u; op.textContent = u; uSel.appendChild(op);
+                const op = document.createElement('option');
+                op.value = u;
+                op.textContent = u;
+                uSel.appendChild(op);
               }
               uSel.value = u;
             }
-            boxSugg.classList.add('hidden');
+            sugg.classList.add('hidden');
           });
         });
       });
 
-      document.addEventListener('click', e => { if (!wrap.contains(e.target)) boxSugg.classList.add('hidden'); });
+      document.addEventListener('click', e => {
+        if (!wrap.contains(e.target)) sugg.classList.add('hidden');
+      });
     }
 
-    // 3. Perbaiki lebar QTY + Satuan
+    // QTY + 1 dropdown satuan saja
     const qtyInp = box.querySelector('input[type="number"]') ||
-      [...box.querySelectorAll('input')].find(i => !i.id?.startsWith('sj-pr-') && /^\d+$/.test((i.value || '').trim()));
-    if (qtyInp && !box.querySelector('#sj-pr-unit-single')) {
+      [...box.querySelectorAll('input')].find(i => !i.classList.contains('sj-item-search') && /^\d+$/.test((i.value || '').trim()));
+    if (qtyInp && !box.querySelector('select.sj-unit-sel')) {
       const row = document.createElement('div');
-      row.className = 'flex items-center gap-2 mb-2 w-full';
+      row.className = 'flex items-center gap-2 mb-2 w-full sj-pr-unit-wrap';
       qtyInp.parentElement.insertBefore(row, qtyInp);
-      qtyInp.classList.remove('col-span-2');
+      qtyInp.classList.remove('col-span-2', 'w-full');
       qtyInp.classList.add('flex-1', 'min-w-0');
       row.appendChild(qtyInp);
 
       const uSel = document.createElement('select');
-      uSel.id = 'sj-pr-unit-single';
-      uSel.className = 'w-24 shrink-0 border border-[#E2D5C3] rounded-lg px-2 py-2 text-sm bg-white';
+      uSel.className = 'sj-unit-sel w-24 shrink-0 border border-[#E2D5C3] rounded-lg px-2 py-2 text-sm bg-white';
       uSel.innerHTML = UNITS.map(u => `<option value="${u}">${u}</option>`).join('');
       row.appendChild(uSel);
     }
 
-    // 4. Default status PENDING saat simpan PR
+    // Simpan PR: default PENDING (bukan langsung APPROVED) + simpan unit & lokasi
     const btn = [...box.querySelectorAll('button')].find(b => /simpan pr/i.test(b.textContent || ''));
-    if (btn && !btn.dataset.sjPrSave) {
-      btn.dataset.sjPrSave = '1';
+    if (btn && !btn.dataset.sjPrSaveV3) {
+      btn.dataset.sjPrSaveV3 = '1';
       btn.addEventListener('click', () => {
         setTimeout(() => {
           const arr = getPRArray();
           if (arr && arr[0]) {
-            const uSel = box.querySelector('#sj-pr-unit-single');
+            const uSel = box.querySelector('select.sj-unit-sel');
+            const inp = box.querySelector('.sj-item-search');
+            if (inp?.value) arr[0].item = inp.value;
             if (uSel?.value) arr[0].unit = uSel.value;
             if (locSel?.value) arr[0].location = locSel.value;
-            if (String(arr[0].status || '').toUpperCase() === 'APPROVED') arr[0].status = 'PENDING';
-            saveLocal();
+            if (String(arr[0].status || '').toUpperCase() === 'APPROVED') {
+              arr[0].status = 'PENDING';
+            }
+            persistP2P();
           }
-          syncTable();
+          syncPRTable();
         }, 150);
       }, true);
     }
   }
 
-  function syncTable() {
+  function syncPRTable() {
     const tbl = findPRTable();
     const tbody = tbl?.querySelector('tbody');
     if (!tbody) return;
@@ -7838,40 +7911,90 @@ renderAllV2();
     [...tbody.querySelectorAll('tr')].forEach((tr, idx) => {
       const cells = tr.querySelectorAll('td');
       if (cells.length < 6) return;
+      const qtyCell = cells[2];
+      const locCell = cells[3];
       const statusCell = cells[4];
       const actionCell = cells[5];
       const pr = arr && arr[idx];
 
-      const currentStatus = String((pr && pr.status) || statusCell.textContent || 'PENDING').trim().toUpperCase();
-      if (!actionCell.querySelector('select[data-sj-status]')) {
-        actionCell.innerHTML = `
-          <select data-sj-status="${idx}" class="border border-[#E2D5C3] rounded px-1.5 py-1 text-xs bg-white">
-            <option value="PENDING" ${currentStatus === 'PENDING' ? 'selected' : ''}>Pending</option>
-            <option value="APPROVED" ${currentStatus === 'APPROVED' ? 'selected' : ''}>Approved</option>
-            <option value="REJECTED" ${currentStatus === 'REJECTED' ? 'selected' : ''}>Tidak Disetujui</option>
+      if (pr) {
+        if (pr.unit && !String(qtyCell.textContent || '').includes(pr.unit)) {
+          qtyCell.textContent = `${pr.qty ?? pr.quantity ?? qtyCell.textContent.trim()} ${pr.unit}`;
+        }
+        if (pr.location) locCell.textContent = pr.location;
+      }
+
+      // Kolom AKSI tetap '-' (tidak ada dropdown dobel)
+      if (actionCell.querySelector('select')) {
+        actionCell.textContent = '-';
+      }
+
+      // Dropdown ubah status langsung di kolom STATUS
+      const raw = String((pr && pr.status) || statusCell.dataset.status || statusCell.textContent || 'PENDING')
+        .trim()
+        .toUpperCase();
+      const cur = raw === 'TIDAK DISETUJUI' ? 'REJECTED' : raw;
+
+      let sel = statusCell.querySelector('select.sj-status-inline');
+      if (!sel) {
+        statusCell.innerHTML = `
+          <select class="sj-status-inline border border-[#E2D5C3] rounded-md px-2 py-1 text-xs font-semibold bg-white">
+            <option value="PENDING">PENDING</option>
+            <option value="APPROVED">APPROVED</option>
+            <option value="REJECTED">TIDAK DISETUJUI</option>
           </select>
         `;
-        const sel = actionCell.querySelector('select[data-sj-status]');
+        sel = statusCell.querySelector('select.sj-status-inline');
         sel.addEventListener('change', () => {
           const val = sel.value;
+          statusCell.dataset.status = val;
           if (pr) {
             pr.status = val;
-            saveLocal();
+            persistP2P();
           }
-          statusCell.textContent = val === 'REJECTED' ? 'TIDAK DISETUJUI' : val;
         });
       }
+      if (sel.value !== cur) sel.value = cur;
     });
   }
 
-  let timer;
-  const run = () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => { syncForm(); syncTable(); }, 150);
+  // 2. Helper transfer / mutasi stok lintas lokasi untuk PO / GRN / GD
+  window.sejoliTransferStock = function (ingId, fromLoc, toLoc, qty) {
+    ensureP2PState();
+    const amount = Number(qty || 0);
+    if (!ingId || amount <= 0) return;
+    const ledger = window.stateV2.locStocks[ingId] || { CK: 0, OUTLET_ITB: 0, 'TNG-01': 0, SCM: 0 };
+    if (fromLoc && fromLoc !== 'SUPPLIER') {
+      ledger[fromLoc] = Math.max(0, Number(ledger[fromLoc] || 0) - amount);
+    }
+    if (toLoc) {
+      ledger[toLoc] = Number(ledger[toLoc] || 0) + amount;
+    }
+    window.stateV2.locStocks[ingId] = ledger;
+    window.stateV2.transfers.unshift({
+      id: `TRF-${Date.now()}`,
+      itemId: ingId,
+      from: fromLoc || 'SUPPLIER',
+      to: toLoc,
+      qty: amount,
+      at: new Date().toISOString()
+    });
+    persistP2P();
   };
+
+  let timer;
+  const runAll = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      ensureP2PState();
+      syncPRForm();
+      syncPRTable();
+    }, 150);
+  };
+
   window.addEventListener('load', () => {
-    run();
-    new MutationObserver(run).observe(document.body, { childList: true, subtree: true });
+    runAll();
+    new MutationObserver(runAll).observe(document.body, { childList: true, subtree: true });
   });
 })();
     </script>
