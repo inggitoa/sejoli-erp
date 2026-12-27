@@ -7064,7 +7064,7 @@ renderAllV2();
             }
         });
 
-        return {
+        return 
             totalPr: (s.prs || []).length,
             totalPo: (s.pos || []).length,
             totalGrn: (s.receivings || []).length,
@@ -8152,13 +8152,17 @@ renderAllV2();
     clearTimeout(t);
     t = setTimeout(enhancePRActions, 160);
   };
-  window.addEventListener('load', () => {
-    tick();
-    new MutationObserver(tick).observe(document.body, { childList: true, subtree: true });
-  });
-})();
-    </script>    
-     <script>
+  let timer;
+  const runAll = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (typeof ensureP2PState === 'function') ensureP2PState();
+      if (typeof syncPRForm === 'function') syncPRForm();
+      if (typeof syncPRTable === 'function') syncPRTable();
+      if (typeof enhancePRActions === 'function') enhancePRActions();
+    }, 150);
+  };
+
   window.addEventListener('load', () => {
     runAll();
     new MutationObserver(runAll).observe(document.body, { childList: true, subtree: true });
