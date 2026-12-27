@@ -6051,5 +6051,620 @@ renderAllV2();
     document.addEventListener('DOMContentLoaded', renderSyncQueueBadge);
 })();
     </script>
+    <script>
+(function () {
+    function buildIngredientNameMap() {
+        const map = new Map();
+        const ings = Array.isArray(window.stateV2?.ingredients) ? stateV2.ingredients : [];
+        ings.forEach(i => {
+            if (i && i.id) map.set(String(i.id).trim().toLowerCase(), i.name || i.id);
+            if (i && i.name) map.set(String(i.name).trim().toLowerCase(), i.name);
+        });
+        return map;
+    }
+
+    function resolveItemName(codeOrName) {
+        const raw = String(codeOrName || '').trim();
+        if (!raw) return '-';
+        const map = buildIngredientNameMap();
+        const found = map.get(raw.toLowerCase());
+        if (found && found.toLowerCase() !== raw.toLowerCase()) {
+            return `${raw} • ${found}`;
+        }
+        return found || raw;
+    }
+
+    // 1. Paksa kurangi stok di struktur Stock Opname / lokasi saat batch WIP dijalankan
+    function syncOpnameStocksAfterWip(consumedList = [], producedInfo = null) {
+        if (!window.stateV2 || typeof stateV2 !== 'object') return;
+
+        const deductMap = new Map();
+        (consumedList || []).forEach(c => {
+            const id = String(c.ingredientId || c.id || '').trim();
+            const qty = Math.max(0, Number(c.usedQty ?? c.qty ?? 0));
+            if (id && qty > 0) deductMap.set(id, (deductMap.get(id) || 0) + qty);
+        });
+
+        const applyToCollection = (col) => {
+            if (!col) return;
+            if (Array.isArray(col)) {
+                col.forEach(row => {
+                    const id = String(row?.ingredientId || row?.id || row?.code || '').trim();
+                    if (deductMap.has(id)) {
+                        const sub = deductMap.get(id);
+                        if (typeof row.systemStock === 'number') row.systemStock = Math.max(0, row.systemStock - sub);
+                        if (typeof row.stock === 'number') row.stock = Math.max(0, row.stock - sub);
+                        if (typeof row.qty === 'number') row.qty = Math.max(0, row.qty - sub);
+                    }
+                    if (producedInfo?.id && id === producedInfo.id) {
+                        const add = Math.max(0, Number(producedInfo.qty || 0));
+                        if (typeof row.systemStock === 'number') row.systemStock += add;
+                        if (typeof row.stock === 'number') row.stock += add;
+                    }
+                });
+            } else if (typeof col === 'object') {
+                Object.values(col).forEach(subCol => applyToCollection(subCol));
+            }
+        };
+
+        applyToCollection(stateV2.stockOpname);
+        applyToCollection(stateV2.opnameSnapshots);
+        applyToCollection(stateV2.opnameItems);
+        applyToCollection(stateV2.locationStocks);
+
+        // Update input / sel sistem yang terlihat di tab Stock Opname bila ada
+        deductMap.forEach((sub, id) => {
+            const esc = id.replace(/"/g, '\\"');
+            document.querySelectorAll(`#tab-stock-opname [data-sys-id="${esc}"], #tab-stock-opname [data-system-stock="${esc}"]`).forEach(el => {
+                const cur = parseFloat(el.textContent || el.value || '0');
+                if (!Number.isNaN(cur)) {
+                    const next = Math.max(0, cur - sub);
+                    if ('value' in el) el.value = String(next);
+                    else el.textContent = String(next);
+                }
+            });
+        });
+
+        // Perbarui selisih di lastOpnameCounts agar Variance Alert ikut sinkron
+        if (stateV2.lastOpnameCounts && typeof stateV2.lastOpnameCounts === 'object') {
+            deductMap.forEach((sub, id) => {
+                const ing = (stateV2.ingredients || []).find(i => i.id === id);
+                if (ing && Object.prototype.hasOwnProperty.call(stateV2.lastOpnameCounts, id)) {
+                    const phys = Number(stateV2.lastOpnameCounts[id]);
+                    if (!Number.isNaN(phys)) {
+                        stateV2.lastOpnameCounts[id] = phys;
+                    }
+                }
+            });
+        }
+    }
+
+    // 2. Ganti kode saja menjadi "KODE • Nama Item" di Variance Alert & tabel/list lain
+    function enrichCodeLabelsWithItemName() {
+        const map = buildIngredientNameMap();
+        if (!map.size) return;
+
+        const codeRegex = /^(ING|FDA|WIP|MAT|SKU|RAW|PKG)-[A-Z0-9_-]+$/i;
+
+        // Target khusus Variance Alert & dashboard cards
+        const dash = document.getElementById('tab-dashboard') || document.body;
+        dash.querySelectorAll('td, span, div, p').forEach(el => {
+            if (el.children.length > 0) return;
+            const txt = (el.textContent || '').trim();
+            if (!codeRegex.test(txt)) return;
+            const name = map.get(txt.toLowerCase());
+            if (name && name.toLowerCase() !== txt.toLowerCase()) {
+                el.textContent = `${txt} • ${name}`;
+            }
+        });
+
+        // Target juga elemen ber-atribut kode di Opname / Waste / Procurement
+        document.querySelectorAll('[data-code], [data-ing-id], [data-ingredient-id]').forEach(el => {
+            const code = String(el.dataset.code || el.dataset.ingId || el.dataset.ingredientId || '').trim();
+            if (!code) return;
+            const name = map.get(code.toLowerCase());
+            if (name && el.children.length === 0 && !el.textContent.includes(name)) {
+                el.textContent = `${code} • ${name}`;
+            }
+        });
+    }
+
+    // 3. Perbaiki badge "Invalid Date" pada indikator Sync
+    function fixSyncBadgeDate() {
+        if (!window.stateV2) return;
+        const ts = Number(stateV2.lastLocalUpdate);
+        if (!Number.isFinite(ts) || ts <= 0) {
+            stateV2.lastLocalUpdate = Date.now();
+        }
+        const badge = document.getElementById('sejoli-sync-queue-status');
+        if (badge && /invalid date/i.test(badge.textContent || '')) {
+            const count = Array.isArray(stateV2.syncQueue) ? stateV2.syncQueue.length : 0;
+            const hm = new Date(stateV2.lastLocalUpdate).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+            badge.textContent = count > 0 ? `Antrean Sync: ${count} item • Lokal ${hm}` : `Sync Bersih • Lokal ${hm}`;
+        }
+    }
+
+    const _origProcessWip = window.processWipBomBatch;
+    if (typeof _origProcessWip === 'function' && !_origProcessWip._sejoliSoSync) {
+        const wrapped = function (...args) {
+            const logsBefore = Array.isArray(stateV2?.wipLogs) ? stateV2.wipLogs.length : 0;
+            const res = _origProcessWip.apply(this, args);
+            const logsAfter = Array.isArray(stateV2?.wipLogs) ? stateV2.wipLogs : [];
+            if (logsAfter.length > logsBefore) {
+                const latest = logsAfter[0];
+                syncOpnameStocksAfterWip(
+                    latest.consumed || [],
+                    latest.wipIngredientId ? { id: latest.wipIngredientId, qty: latest.producedQty } : null
+                );
+                if (typeof saveV2 === 'function') saveV2();
+            }
+            enrichCodeLabelsWithItemName();
+            fixSyncBadgeDate();
+            return res;
+        };
+        wrapped._sejoliSoSync = true;
+        window.processWipBomBatch = wrapped;
+    }
+
+    ['renderAllV2', 'renderBackOfficeModules', 'renderDashboard'].forEach(fnName => {
+        const orig = window[fnName];
+        if (typeof orig !== 'function' || orig._sejoliNameHook) return;
+        const wrapped = function (...args) {
+            const res = orig.apply(this, args);
+            enrichCodeLabelsWithItemName();
+            fixSyncBadgeDate();
+            return res;
+        };
+        wrapped._sejoliNameHook = true;
+        window[fnName] = wrapped;
+    });
+
+    document.addEventListener('DOMContentLoaded', function () {
+        enrichCodeLabelsWithItemName();
+        fixSyncBadgeDate();
+        const obs = new MutationObserver(() => {
+            enrichCodeLabelsWithItemName();
+            fixSyncBadgeDate();
+        });
+        obs.observe(document.body, { childList: true, subtree: true });
+    });
+})();
+    </script>
+    <script>
+(function () {
+    function ensureP2PAndGdState() {
+        if (!window.stateV2 || typeof stateV2 !== 'object') return;
+        stateV2.prs = Array.isArray(stateV2.prs) ? stateV2.prs : [];
+        stateV2.pos = Array.isArray(stateV2.pos) ? stateV2.pos : [];
+        stateV2.receivings = Array.isArray(stateV2.receivings) ? stateV2.receivings : [];
+        stateV2.deliveries = Array.isArray(stateV2.deliveries) ? stateV2.deliveries : [];
+        stateV2.ingredients = Array.isArray(stateV2.ingredients) ? stateV2.ingredients : [];
+        stateV2.procurements = Array.isArray(stateV2.procurements) ? stateV2.procurements : [];
+        stateV2.syncQueue = Array.isArray(stateV2.syncQueue) ? stateV2.syncQueue : [];
+    }
+
+    function getIng(idOrName) {
+        const key = String(idOrName || '').trim().toLowerCase();
+        return (stateV2.ingredients || []).find(i =>
+            String(i.id || '').toLowerCase() === key || String(i.name || '').toLowerCase() === key
+        );
+    }
+
+    function itemLabel(idOrName) {
+        const ing = getIng(idOrName);
+        if (!ing) return String(idOrName || '-');
+        return `${ing.id} • ${ing.name}`;
+    }
+
+    function fmtRp(n) {
+        const val = Number(n || 0);
+        return typeof formatRp === 'function' ? formatRp(val) : `Rp ${val.toLocaleString('id-ID')}`;
+    }
+
+    function pushSync(action, refId) {
+        ensureP2PAndGdState();
+        stateV2.syncQueue.unshift({
+            id: 'SYNC-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+            action,
+            refId,
+            updatedAt: Date.now()
+        });
+        stateV2.lastLocalUpdate = Date.now();
+    }
+
+    function injectP2PAndGdTab() {
+        ensureP2PAndGdState();
+        const mainHost = document.querySelector('main') || document.body;
+        if (!mainHost) return;
+
+        // Tambah tombol navigasi di sidebar jika belum ada
+        const navHost = document.querySelector('aside nav, aside .space-y-1, aside .space-y-1\\.5, aside');
+        if (navHost && !document.getElementById('nav-btn-p2p-gd')) {
+            const btn = document.createElement('button');
+            btn.id = 'nav-btn-p2p-gd';
+            btn.type = 'button';
+            btn.className = 'w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-[#EFE5D5] hover:bg-white/10 flex items-center justify-between';
+            btn.innerHTML = '<span>PR / PO / Receiving / GD</span><span class="text-[10px] px-1.5 py-0.5 rounded bg-[#F7C643] text-[#2B1E1A]">NEW</span>';
+            btn.onclick = () => openP2PAndGdTab();
+            const exportBtn = Array.from(navHost.querySelectorAll('button')).find(b => /export laporan/i.test(b.textContent || ''));
+            if (exportBtn) navHost.insertBefore(btn, exportBtn);
+            else navHost.appendChild(btn);
+        }
+
+        if (document.getElementById('tab-p2p-gd')) return;
+
+        const tab = document.createElement('section');
+        tab.id = 'tab-p2p-gd';
+        tab.className = 'hidden space-y-4 text-xs';
+        tab.innerHTML = `
+            <div class="bg-white rounded-2xl border border-[#EFE5D5] p-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <div class="text-[10px] uppercase tracking-wider font-bold text-[#B80F0A]">Rantai Dokumen & Distribusi</div>
+                    <h2 class="text-base font-extrabold text-[#2B1E1A]">Purchase Request, PO, Receiving & Goods Delivery</h2>
+                </div>
+                <div class="flex flex-wrap gap-1.5" id="p2p-subtabs">
+                    <button type="button" data-sub="pr" class="p2p-sub-btn px-3 py-1.5 rounded-xl bg-[#2B1E1A] text-white font-bold">1. Purchase Request</button>
+                    <button type="button" data-sub="po" class="p2p-sub-btn px-3 py-1.5 rounded-xl bg-[#FAF5EC] text-[#2B1E1A] font-bold">2. Purchase Order</button>
+                    <button type="button" data-sub="rcv" class="p2p-sub-btn px-3 py-1.5 rounded-xl bg-[#FAF5EC] text-[#2B1E1A] font-bold">3. Receiving (GRN)</button>
+                    <button type="button" data-sub="gd" class="p2p-sub-btn px-3 py-1.5 rounded-xl bg-[#FAF5EC] text-[#2B1E1A] font-bold">4. Goods Delivery</button>
+                </div>
+            </div>
+
+            <!-- 1. PR -->
+            <div id="p2p-panel-pr" class="p2p-panel grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <div class="bg-white rounded-2xl border border-[#EFE5D5] p-4 space-y-2.5">
+                    <div class="font-extrabold text-[#2B1E1A]">Buat Purchase Request (PR)</div>
+                    <select id="pr-ing" class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] bg-white"></select>
+                    <div class="grid grid-cols-2 gap-2">
+                        <input id="pr-qty" type="number" step="any" min="0.01" placeholder="Qty minta" class="px-3 py-2 rounded-xl border border-[#DFD2BE]">
+                        <select id="pr-loc" class="px-3 py-2 rounded-xl border border-[#DFD2BE] bg-white">
+                            <option value="CK">Central Kitchen (CK)</option>
+                            <option value="OUTLET_ITB">Outlet ITB</option>
+                        </select>
+                    </div>
+                    <input id="pr-note" type="text" placeholder="Catatan kebutuhan" class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE]">
+                    <button type="button" id="btn-create-pr" class="w-full py-2.5 rounded-xl bg-[#B80F0A] text-white font-extrabold">Simpan PR</button>
+                </div>
+                <div class="lg:col-span-2 bg-white rounded-2xl border border-[#EFE5D5] p-4">
+                    <div class="font-extrabold text-[#2B1E1A] mb-2">Daftar PR</div>
+                    <div class="sejoli-table-scroll">
+                        <table class="w-full text-left border-collapse">
+                            <thead><tr class="border-b border-[#EFE5D5] text-[10px] uppercase text-[#6E5850]">
+                                <th class="p-2">No PR</th><th class="p-2">Item</th><th class="p-2">Qty</th><th class="p-2">Lokasi</th><th class="p-2">Status</th><th class="p-2">Aksi</th>
+                            </tr></thead>
+                            <tbody id="tbody-pr" class="divide-y divide-[#FAF5EC]"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. PO -->
+            <div id="p2p-panel-po" class="p2p-panel hidden grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <div class="bg-white rounded-2xl border border-[#EFE5D5] p-4 space-y-2.5">
+                    <div class="font-extrabold text-[#2B1E1A]">Buat Purchase Order (PO)</div>
+                    <select id="po-pr-ref" class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] bg-white"></select>
+                    <input id="po-supplier" type="text" placeholder="Nama Supplier" class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE]">
+                    <div class="grid grid-cols-2 gap-2">
+                        <input id="po-qty" type="number" step="any" min="0.01" placeholder="Qty PO" class="px-3 py-2 rounded-xl border border-[#DFD2BE]">
+                        <input id="po-price" type="number" step="any" min="0" placeholder="Harga / unit (Rp)" class="px-3 py-2 rounded-xl border border-[#DFD2BE]">
+                    </div>
+                    <button type="button" id="btn-create-po" class="w-full py-2.5 rounded-xl bg-[#1f3a52] text-white font-extrabold">Terbitkan PO</button>
+                </div>
+                <div class="lg:col-span-2 bg-white rounded-2xl border border-[#EFE5D5] p-4">
+                    <div class="font-extrabold text-[#2B1E1A] mb-2">Daftar PO</div>
+                    <div class="sejoli-table-scroll">
+                        <table class="w-full text-left border-collapse">
+                            <thead><tr class="border-b border-[#EFE5D5] text-[10px] uppercase text-[#6E5850]">
+                                <th class="p-2">No PO</th><th class="p-2">Supplier</th><th class="p-2">Item</th><th class="p-2">Sisa Qty</th><th class="p-2">Total</th><th class="p-2">Status</th>
+                            </tr></thead>
+                            <tbody id="tbody-po" class="divide-y divide-[#FAF5EC]"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. RECEIVING -->
+            <div id="p2p-panel-rcv" class="p2p-panel hidden grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <div class="bg-white rounded-2xl border border-[#EFE5D5] p-4 space-y-2.5">
+                    <div class="font-extrabold text-[#2B1E1A]">Receiving Barang (GRN)</div>
+                    <select id="rcv-po-ref" class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] bg-white"></select>
+                    <input id="rcv-invoice" type="text" placeholder="No. Invoice / Surat Jalan" class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE]">
+                    <div class="grid grid-cols-2 gap-2">
+                        <input id="rcv-qty" type="number" step="any" min="0.01" placeholder="Qty diterima" class="px-3 py-2 rounded-xl border border-[#DFD2BE]">
+                        <input id="rcv-due" type="date" class="px-3 py-2 rounded-xl border border-[#DFD2BE]">
+                    </div>
+                    <button type="button" id="btn-create-rcv" class="w-full py-2.5 rounded-xl bg-emerald-700 text-white font-extrabold">Terima & Update Stok/WAC</button>
+                </div>
+                <div class="lg:col-span-2 bg-white rounded-2xl border border-[#EFE5D5] p-4">
+                    <div class="font-extrabold text-[#2B1E1A] mb-2">Riwayat Receiving (GRN)</div>
+                    <div class="sejoli-table-scroll">
+                        <table class="w-full text-left border-collapse">
+                            <thead><tr class="border-b border-[#EFE5D5] text-[10px] uppercase text-[#6E5850]">
+                                <th class="p-2">No GRN</th><th class="p-2">PO</th><th class="p-2">Item</th><th class="p-2">Qty</th><th class="p-2">Invoice</th>
+                            </tr></thead>
+                            <tbody id="tbody-rcv" class="divide-y divide-[#FAF5EC]"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4. GOODS DELIVERY -->
+            <div id="p2p-panel-gd" class="p2p-panel hidden grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <div class="bg-white rounded-2xl border border-[#EFE5D5] p-4 space-y-2.5">
+                    <div class="font-extrabold text-[#2B1E1A]">Goods Delivery (CK ↔ Outlet ITB)</div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <select id="gd-from" class="px-3 py-2 rounded-xl border border-[#DFD2BE] bg-white">
+                            <option value="CK">Dari: CK</option>
+                            <option value="OUTLET_ITB">Dari: Outlet ITB</option>
+                        </select>
+                        <select id="gd-to" class="px-3 py-2 rounded-xl border border-[#DFD2BE] bg-white">
+                            <option value="OUTLET_ITB">Ke: Outlet ITB</option>
+                            <option value="CK">Ke: CK</option>
+                        </select>
+                    </div>
+                    <select id="gd-ing" class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE] bg-white"></select>
+                    <input id="gd-qty" type="number" step="any" min="0.01" placeholder="Qty kirim" class="w-full px-3 py-2 rounded-xl border border-[#DFD2BE]">
+                    <button type="button" id="btn-create-gd" class="w-full py-2.5 rounded-xl bg-[#F7C643] text-[#2B1E1A] font-extrabold">Kirim Barang (GD)</button>
+                </div>
+                <div class="lg:col-span-2 bg-white rounded-2xl border border-[#EFE5D5] p-4">
+                    <div class="font-extrabold text-[#2B1E1A] mb-2">Riwayat Goods Delivery</div>
+                    <div class="sejoli-table-scroll">
+                        <table class="w-full text-left border-collapse">
+                            <thead><tr class="border-b border-[#EFE5D5] text-[10px] uppercase text-[#6E5850]">
+                                <th class="p-2">No GD</th><th class="p-2">Rute</th><th class="p-2">Item</th><th class="p-2">Qty</th><th class="p-2">Waktu</th>
+                            </tr></thead>
+                            <tbody id="tbody-gd" class="divide-y divide-[#FAF5EC]"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        `;
+        mainHost.appendChild(tab);
+
+        document.querySelectorAll('.p2p-sub-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const sub = btn.dataset.sub;
+                document.querySelectorAll('.p2p-sub-btn').forEach(b => {
+                    b.className = 'p2p-sub-btn px-3 py-1.5 rounded-xl bg-[#FAF5EC] text-[#2B1E1A] font-bold';
+                });
+                btn.className = 'p2p-sub-btn px-3 py-1.5 rounded-xl bg-[#2B1E1A] text-white font-bold';
+                document.querySelectorAll('.p2p-panel').forEach(p => p.classList.add('hidden'));
+                document.getElementById(`p2p-panel-${sub}`)?.classList.remove('hidden');
+            });
+        });
+
+        bindP2PAndGdActions();
+        renderP2PAndGdTables();
+    }
+
+    window.openP2PAndGdTab = function () {
+        document.querySelectorAll('main > section[id^="tab-"]').forEach(sec => sec.classList.add('hidden'));
+        const tab = document.getElementById('tab-p2p-gd');
+        if (tab) {
+            tab.classList.remove('hidden');
+            renderP2PAndGdTables();
+        }
+    };
+
+    function bindP2PAndGdActions() {
+        const btnPr = document.getElementById('btn-create-pr');
+        if (btnPr && !btnPr.dataset.bound) {
+            btnPr.dataset.bound = '1';
+            btnPr.onclick = () => {
+                const ingId = document.getElementById('pr-ing').value;
+                const qty = Math.max(0, parseFloat(document.getElementById('pr-qty').value) || 0);
+                if (!ingId || qty <= 0) return;
+                const pr = {
+                    id: 'PR-' + Date.now().toString().slice(-5),
+                    ingredientId: ingId,
+                    qty,
+                    location: document.getElementById('pr-loc').value,
+                    note: (document.getElementById('pr-note').value || '').trim(),
+                    status: 'APPROVED',
+                    createdAt: new Date().toLocaleString('id-ID')
+                };
+                stateV2.prs.unshift(pr);
+                pushSync('PR_CREATE', pr.id);
+                saveV2 && saveV2();
+                renderP2PAndGdTables();
+            };
+        }
+
+        const btnPo = document.getElementById('btn-create-po');
+        if (btnPo && !btnPo.dataset.bound) {
+            btnPo.dataset.bound = '1';
+            btnPo.onclick = () => {
+                const prId = document.getElementById('po-pr-ref').value;
+                const pr = stateV2.prs.find(x => x.id === prId);
+                const supplier = (document.getElementById('po-supplier').value || '').trim() || 'Supplier Umum';
+                const qty = Math.max(0, parseFloat(document.getElementById('po-qty').value) || pr?.qty || 0);
+                const price = Math.max(0, parseFloat(document.getElementById('po-price').value) || 0);
+                if (!pr || qty <= 0) return;
+                const po = {
+                    id: 'PO-' + Date.now().toString().slice(-5),
+                    prId: pr.id,
+                    ingredientId: pr.ingredientId,
+                    supplier,
+                    qty,
+                    remainingQty: qty,
+                    unitPrice: price,
+                    totalCost: Math.round(qty * price),
+                    status: 'OPEN'
+                };
+                pr.status = 'ORDERED';
+                stateV2.pos.unshift(po);
+                pushSync('PO_CREATE', po.id);
+                saveV2 && saveV2();
+                renderP2PAndGdTables();
+            };
+        }
+
+        const btnRcv = document.getElementById('btn-create-rcv');
+        if (btnRcv && !btnRcv.dataset.bound) {
+            btnRcv.dataset.bound = '1';
+            btnRcv.onclick = () => {
+                const poId = document.getElementById('rcv-po-ref').value;
+                const po = stateV2.pos.find(x => x.id === poId);
+                const qty = Math.max(0, parseFloat(document.getElementById('rcv-qty').value) || 0);
+                if (!po || qty <= 0) return;
+                const ing = getIng(po.ingredientId);
+                const totalCost = Math.round(qty * Number(po.unitPrice || 0));
+
+                if (ing) {
+                    const prevStock = Math.max(0, Number(ing.stock || 0));
+                    const prevCost = Math.max(0, Number(ing.unitCost || 0));
+                    const nextStock = prevStock + qty;
+                    ing.unitCost = nextStock > 0 ? Math.round(((prevStock * prevCost) + totalCost) / nextStock) : prevCost;
+                    ing.stock = nextStock;
+                }
+
+                po.remainingQty = Math.max(0, Number(po.remainingQty ?? po.qty) - qty);
+                po.status = po.remainingQty === 0 ? 'CLOSED' : 'PARTIAL';
+
+                const grn = {
+                    id: 'GRN-' + Date.now().toString().slice(-5),
+                    poId: po.id,
+                    ingredientId: po.ingredientId,
+                    qty,
+                    invoiceNo: (document.getElementById('rcv-invoice').value || '').trim() || '-',
+                    dueDate: document.getElementById('rcv-due').value || '',
+                    totalCost,
+                    createdAt: new Date().toLocaleString('id-ID')
+                };
+                stateV2.receivings.unshift(grn);
+                stateV2.procurements.unshift({
+                    id: grn.id,
+                    ingredientId: po.ingredientId,
+                    supplier: po.supplier,
+                    purchaseDate: new Date().toISOString().slice(0, 10),
+                    invoiceNo: grn.invoiceNo,
+                    dueDate: grn.dueDate,
+                    paymentStatus: 'BELUM_LUNAS',
+                    totalCost,
+                    qtyText: `${qty} ${ing?.unit || ''}`
+                });
+
+                pushSync('GRN_RECEIVE', grn.id);
+                saveV2 && saveV2();
+                renderAllV2 && renderAllV2();
+                renderP2PAndGdTables();
+            };
+        }
+
+        const btnGd = document.getElementById('btn-create-gd');
+        if (btnGd && !btnGd.dataset.bound) {
+            btnGd.dataset.bound = '1';
+            btnGd.onclick = () => {
+                const from = document.getElementById('gd-from').value;
+                const to = document.getElementById('gd-to').value;
+                const ingId = document.getElementById('gd-ing').value;
+                const qty = Math.max(0, parseFloat(document.getElementById('gd-qty').value) || 0);
+                if (!ingId || qty <= 0 || from === to) return;
+
+                const ing = getIng(ingId);
+                if (ing) ing.stock = Math.max(0, Number(ing.stock || 0) - qty);
+
+                const gd = {
+                    id: 'GD-' + Date.now().toString().slice(-5),
+                    from,
+                    to,
+                    ingredientId: ingId,
+                    qty,
+                    createdAt: new Date().toLocaleString('id-ID')
+                };
+                stateV2.deliveries.unshift(gd);
+                stateV2.opnameDirty = stateV2.opnameDirty || {};
+                [from, to].forEach(loc => {
+                    stateV2.opnameDirty[loc] = { dirty: true, updatedAt: new Date().toISOString() };
+                });
+
+                pushSync('GD_DELIVER', gd.id);
+                saveV2 && saveV2();
+                renderAllV2 && renderAllV2();
+                renderP2PAndGdTables();
+            };
+        }
+    }
+
+    function renderP2PAndGdTables() {
+        ensureP2PAndGdState();
+        const rawOrWip = stateV2.ingredients;
+
+        const prSel = document.getElementById('pr-ing');
+        if (prSel) prSel.innerHTML = rawOrWip.map(i => `<option value="${i.id}">${i.id} - ${i.name}</option>`).join('');
+
+        const gdSel = document.getElementById('gd-ing');
+        if (gdSel) gdSel.innerHTML = rawOrWip.map(i => `<option value="${i.id}">${i.id} - ${i.name} [${i.itemType || 'RAW'}]</option>`).join('');
+
+        const poPrSel = document.getElementById('po-pr-ref');
+        if (poPrSel) {
+            const openPrs = stateV2.prs.filter(p => p.status !== 'ORDERED');
+            poPrSel.innerHTML = openPrs.map(p => `<option value="${p.id}">${p.id} • ${itemLabel(p.ingredientId)} (${p.qty})</option>`).join('');
+        }
+
+        const rcvPoSel = document.getElementById('rcv-po-ref');
+        if (rcvPoSel) {
+            const openPos = stateV2.pos.filter(p => p.status !== 'CLOSED');
+            rcvPoSel.innerHTML = openPos.map(p => `<option value="${p.id}">${p.id} • ${p.supplier} • ${itemLabel(p.ingredientId)} (sisa ${p.remainingQty})</option>`).join('');
+        }
+
+        const tbodyPr = document.getElementById('tbody-pr');
+        if (tbodyPr) {
+            tbodyPr.innerHTML = stateV2.prs.map(p => `
+                <tr>
+                    <td class="p-2 font-mono font-bold">${p.id}</td>
+                    <td class="p-2 font-bold">${itemLabel(p.ingredientId)}</td>
+                    <td class="p-2">${p.qty}</td>
+                    <td class="p-2">${p.location}</td>
+                    <td class="p-2 font-bold">${p.status}</td>
+                    <td class="p-2">-</td>
+                </tr>
+            `).join('') || `<tr><td colspan="6" class="p-3 text-center text-[#7D665E]">Belum ada PR.</td></tr>`;
+        }
+
+        const tbodyPo = document.getElementById('tbody-po');
+        if (tbodyPo) {
+            tbodyPo.innerHTML = stateV2.pos.map(p => `
+                <tr>
+                    <td class="p-2 font-mono font-bold">${p.id}</td>
+                    <td class="p-2">${p.supplier}</td>
+                    <td class="p-2 font-bold">${itemLabel(p.ingredientId)}</td>
+                    <td class="p-2">${p.remainingQty} / ${p.qty}</td>
+                    <td class="p-2 font-bold">${fmtRp(p.totalCost)}</td>
+                    <td class="p-2 font-bold">${p.status}</td>
+                </tr>
+            `).join('') || `<tr><td colspan="6" class="p-3 text-center text-[#7D665E]">Belum ada PO.</td></tr>`;
+        }
+
+        const tbodyRcv = document.getElementById('tbody-rcv');
+        if (tbodyRcv) {
+            tbodyRcv.innerHTML = stateV2.receivings.map(r => `
+                <tr>
+                    <td class="p-2 font-mono font-bold">${r.id}</td>
+                    <td class="p-2 font-mono">${r.poId}</td>
+                    <td class="p-2 font-bold">${itemLabel(r.ingredientId)}</td>
+                    <td class="p-2">+${r.qty}</td>
+                    <td class="p-2">${r.invoiceNo}</td>
+                </tr>
+            `).join('') || `<tr><td colspan="5" class="p-3 text-center text-[#7D665E]">Belum ada Receiving.</td></tr>`;
+        }
+
+        const tbodyGd = document.getElementById('tbody-gd');
+        if (tbodyGd) {
+            tbodyGd.innerHTML = stateV2.deliveries.map(d => `
+                <tr>
+                    <td class="p-2 font-mono font-bold">${d.id}</td>
+                    <td class="p-2 font-bold">${d.from} → ${d.to}</td>
+                    <td class="p-2 font-bold">${itemLabel(d.ingredientId)}</td>
+                    <td class="p-2">${d.qty}</td>
+                    <td class="p-2 text-[#6E5850]">${d.createdAt}</td>
+                </tr>
+            `).join('') || `<tr><td colspan="5" class="p-3 text-center text-[#7D665E]">Belum ada Goods Delivery.</td></tr>`;
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', injectP2PAndGdTab);
+})();
+    </script>
 </body>
 </html>
